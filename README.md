@@ -1,2 +1,31 @@
 # SongCatcher
-Multi-source song downloader with a clean HTML UI. Private during development; goes public together with the packaged EXE release.
+
+**BiliWav** —— B 站音频/视频下载与转换桌面工具（Python 3.12 + tkinter，零第三方依赖，Windows 开箱即用）。
+
+> 当前版本 v7.5 · 开发期私有仓库 · 打包 EXE 正式发布时转公开
+
+## 它能干什么
+
+- **模糊搜索下载音乐**：B 站全网搜 + 15 个短视频平台分级清单，候选窗打分排序，Ctrl/Shift **多选批量排队下载**（一次下整季 OST 不用点 100 下）
+- **通过链接下载音乐**：贴 B 站视频/音频链接，解析音轨直链直存
+- **视频搜索下载**：模糊搜索 B 站视频，可下视频直链，**多选排队** + 合集整单下载
+- **格式转换**：16 种音频/视频格式互转，400MB+ 大视频转音频给足时间（30 分钟上限），失败时**完整显示真实原因**（不再只说"失败"），详情落盘 `log/convert_errors.log`
+- **剪辑窗**：HH:MM:SS 起止剪辑 + 多段拼接 + B 站章节一键填起止
+- **组件自举**：本机没有 ffmpeg 会自动下载安装到程序目录，不污染系统
+
+## 快速开始
+
+```bash
+python main.py          # 启动主界面
+python main.py --selftest   # 离线自检
+```
+
+无第三方依赖：纯 Python 标准库 + tkinter（Windows 自带）。本机无 ffmpeg 时首次转换会引导自动安装。
+
+## 模块地图
+
+详见 `main.py` 顶部注释（31 个文件职责一览、依赖单向图、报错口径）。
+
+## 许可
+
+个人使用优先。

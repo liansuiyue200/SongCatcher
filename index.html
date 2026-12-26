@@ -171,7 +171,7 @@ footer a{color:var(--sub)}
 
 <header class="hero">
   <div class="wrap">
-    <div class="kicker"><span class="pulse"></span>公开仓库 · 持续更新 · 更新很快，丢了自己来这补</div>
+    <div class="kicker"><span class="pulse"></span>公开仓库 · 持续更新 · 文件丢了？直链 / 镜像随时补</div>
     <h1>全网好歌<br><span class="grad">一次捞回家</span></h1>
     <p class="lead">BiliWav — B 站 / 全网音乐视频下载与格式转换桌面工具。<br>零第三方依赖，Windows 开箱即用，转换失败不再只说「失败」。</p>
     <div class="typeline" id="typeline"></div>
@@ -242,7 +242,7 @@ footer a{color:var(--sub)}
     <div class="sec-head rv">
       <div class="k">CHANGELOG</div>
       <h2>更新很快，随时回来看看</h2>
-      <p>版本号只升不降，丢了旧包直接来仓库拿最新的就行。</p>
+      <p>版本号只升不降。旧包丢了不用翻聊天记录——GitHub 直链 / 国内镜像，哪条路通走哪条。</p>
     </div>
     <div class="timeline">
       <div class="tl-item rv"><span class="v">v7.5</span> <span class="when">2026-12-26</span><h4>统一进度 · 界面翻新</h4><p>DownloadMeter 统一下载进度组件（速度/剩余时间回归估算）；主界面品牌横幅；e2e 实测验证；多选批量下载与错误透明化定型。</p></div>
@@ -258,7 +258,7 @@ footer a{color:var(--sub)}
     <div class="sec-head rv">
       <div class="k">DOWNLOAD</div>
       <h2>拿走，即用</h2>
-      <p>更新周期短，收藏本页，丢了随时回来重新下载。</p>
+      <p>更新周期短。文件丢了或直链抽风，镜像照样下最新版，不用翻聊天记录。</p>
     </div>
     <div class="dl-grid">
       <div class="dl-card rv">
@@ -309,12 +309,12 @@ footer a{color:var(--sub)}
 <footer>
   <div class="wrap">
     <div>SongCatcher / BiliWav · v7.5 · 2026</div>
-    <div><a href="https://github.com/liansuiyue200/SongCatcher">GitHub 仓库</a> · 更新周期短，收藏备用</div>
+    <div><a href="https://github.com/liansuiyue200/SongCatcher">GitHub 仓库</a> · 镜像同步更新</div>
   </div>
 </footer>
 
 <script>
-const lines=["歌手+半句歌词 → 一键搜全网","400MB 视频 → 30 分钟内转完","100 首候选 → Ctrl 全选一次下","失败 → 告诉你真正的失败原因"];
+const lines=["歌手+半句歌词 → 一键搜全网","400MB 视频 → 也管够 30 分钟转码","100 首候选 → Ctrl 全选一次下","失败 → 告诉你真正的失败原因"];
 let li=0,ci=0,del=false;const el=document.getElementById("typeline");
 (function type(){const s=lines[li];el.textContent=s.slice(0,ci);
   if(!del&&ci<s.length){ci++;setTimeout(type,65)}

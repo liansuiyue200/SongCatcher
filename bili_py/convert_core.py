@@ -47,7 +47,7 @@ AUDIO_EXTS = {".wav", ".m4a", ".mp3", ".flac", ".aac", ".ogg", ".opus",
               ".wma", ".aiff", ".aifc", ".au", ".pcm", ".alac.m4a",
               ".ac3", ".wv", ".mp2"}
 
-FF_MAX_SECONDS = 1800     # 单次转码整体上限：400MB级大文件慢机也能转完
+FF_MAX_SECONDS = 1800     # 单次转码整体上限：400MB 级大文件也要给够时间
 FALLBACK_VIDEO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                   "-c:a", "aac", "-b:a", "192k"]
 
@@ -85,7 +85,7 @@ def duration_hint(src):
     try:
         p = subprocess.run([ff, "-hide_banner", "-i", str(src)],
                            stdout=subprocess.DEVNULL,
-                           stderr=subprocess.PIPE, timeout=25)
+                           stderr=subprocess.PIPE, timeout=25)   # 慢机/大文件：探测超时放宽
         m = re.search(rb"Duration:\s*(\d+):(\d+):(\d+\.?\d*)", p.stderr)
         if m:
             return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
@@ -179,26 +179,10 @@ def _run_ff(ff, args, log, cancel, total, on_progress):
     if cancel.is_set():
         return False, "已取消"
     if rc != 0:
-        why = "；".join(x for x in err if x)[:600]
-        if not why:
-            why = "ffmpeg 没报具体原因（容器或编码可能不兼容）"
-        return False, "转码没成功：%s（完整报错看程序目录 log/convert_errors.log）" % why
+        why = "；".join(x for x in err if x)[:400]
+        return False, ("转码没成功：%s" % why) if why else "转码没成功（容器或编码不兼容）"
     on_progress(1.0)
     return True, ""
-
-
-def _dump_convert_error(src, fmt, kind, exc):
-    """转换失败详情落盘：界面只显示一行，完整现场写日志文件供排查。"""
-    try:
-        d = FB.app_dir() / "log"
-        d.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        line = "[%s] 文件：%s\n  目标格式：%s（%s）\n  错误：%s\n\n" % (
-            stamp, src, fmt, kind, str(exc))
-        with open(d / "convert_errors.log", "a", encoding="utf-8") as fh:
-            fh.write(line)
-    except Exception:
-        pass
 
 
 def convert_one(src, fmt, kind, log, cancel=None, ff="", on_progress=None):
@@ -211,8 +195,7 @@ def convert_one(src, fmt, kind, log, cancel=None, ff="", on_progress=None):
     box = {}
     try:
         return _convert_one_impl(src, fmt, kind, log, cancel, ff, on_progress, box)
-    except BaseException as exc:
-        _dump_convert_error(src, fmt, kind, exc)
+    except BaseException:
         if cancel is not None and cancel.is_set():
             time.sleep(0.15)   # 等 ffmpeg 子进程把最后一点写完再删
         for key in ("tmp", "mid"):
@@ -255,7 +238,8 @@ def _convert_one_impl(src, fmt, kind, log, cancel=None, ff="", on_progress=None,
     def finish_check():
         if not tmp.is_file() or tmp.stat().st_size <= 0:
             tmp.unlink(missing_ok=True)
-            raise RuntimeError("没生成有效文件（源可能没有对应音轨/视频流，或格式不兼容）")
+            raise RuntimeError("没生成有效文件（源可能没有对应音轨/视频流、格式不兼容，"
+                               "或文件过大转码被中止）")
         if cancel.is_set():
             tmp.unlink(missing_ok=True)
             raise RuntimeError("已取消")

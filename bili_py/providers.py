@@ -86,8 +86,6 @@ def _get(url, data=None, headers=None, timeout=PER_PLATFORM_TIMEOUT):
             else:
                 r = creq.get(url, headers=h, impersonate="chrome", timeout=timeout)
             return json.loads(r.text)
-        except KeyboardInterrupt:
-            raise
         except Exception:
             pass
     with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h),
@@ -198,8 +196,6 @@ def _search_netease(song, author=""):
                              "https://music.163.com/#/song?id=" + str(sid),
                              "download", "公开检索；外链可用时可直接下",
                              {"song_id": str(sid)}))
-    except KeyboardInterrupt:
-        raise
     except Exception:
         pass
     return out
@@ -220,8 +216,6 @@ def _search_kugou(song, author=""):
                              "https://www.kugou.com/song/#hash=" + str(h),
                              "download", "公开检索；play_url 可用时可直接下",
                              {"hash": str(h), "album_id": str(x.get("AlbumID") or "")}))
-    except KeyboardInterrupt:
-        raise
     except Exception:
         pass
     return out
@@ -246,8 +240,6 @@ def _search_qqmusic(song, author=""):
                              "https://y.qq.com/n/ryqq/songDetail/" + str(mid),
                              "discovery", "检索可用；播放直链需 vkey 签名",
                              {"songmid": str(mid)}))
-    except KeyboardInterrupt:
-        raise
     except Exception:
         pass
     return out
@@ -278,8 +270,6 @@ def _search_douyin(song, author=""):
                              {"aweme_id": str(aid), "sv_url": page}))
         if out:
             return out
-    except KeyboardInterrupt:
-        raise
     except Exception:
         pass
     return [_item("douyin", "在抖音搜「%s」" % song, "", 0, "",
@@ -379,8 +369,6 @@ def _audio_kugou(it):
                  headers={"Referer": "https://www.kugou.com/"}, timeout=5)
         u = ((d.get("data") or {}).get("play_url") or "").strip()
         return [u] if u else []
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -394,8 +382,6 @@ def _audio_shortvideo(it):
         # 记录解析元信息，download_item 据此决定是否需要本地解码
         it.setdefault("extra", {})["sv_res"] = r if r.get("ok") else {}
         return r["urls"] if r.get("ok") and r.get("pure_audio") else []
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -413,8 +399,6 @@ def audio_urls(it):
         return []
     try:
         return [u for u in (fn(it) or []) if u.startswith("http")]
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -430,8 +414,6 @@ def _video_shortvideo(it):
     try:
         r = SV.resolve(u, pid=it.get("pid"), timeout=20, allow_html=True)
         return r["urls"] if r.get("ok") else []
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -447,8 +429,6 @@ def _video_bilibili(it):
     try:
         cid = int(it.get("_page_cid") or 0)
         return net.bili_video_urls(bv, cid) if bv.startswith("BV") else []
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -467,8 +447,6 @@ def video_urls(it):
         return []
     try:
         return [u for u in (fn(it) or []) if u.startswith("http")]
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -527,8 +505,6 @@ def metadata(song):
                     durs.append(v)
                 elif v:
                     arts.append((v, src))
-        except KeyboardInterrupt:
-            raise
         except Exception:
             pass
     return arts, durs

@@ -6,6 +6,7 @@
 """
 import os
 import sys
+import time
 import queue
 import tkinter as tk
 from tkinter import ttk
@@ -311,3 +312,108 @@ def lock_controls(busy, *widgets):
                 w.configure(state="disabled" if busy else "normal")
             except Exception:
                 pass
+
+
+# ====================== 下载进度（第十一轮） ======================
+class DownloadMeter:
+    """统一下载进度组件：进度条 + 文本行（百分比·已下/总量·速度·剩余时间）。
+
+    之前音乐窗/链接窗下载只有日志（4 秒一行 ↓MB），400MB 刷一整屏；
+    视频窗有进度条也只有一个干巴巴的百分比。现在一个组件全包：
+      · update_prog(r, got, total)：后台线程直接调（内部 after 回主线程），
+        0.12s 节流，速度/剩余按最近采样点回归，比瞬时值稳
+      · finish()：完成态（进度条打满）；下次 update 自动恢复文本
+      · total 未知时只显示已下 MB 与速度，不出假百分比
+    """
+
+    THROTTLE = 0.12
+    WINDOW = 4
+
+    def __init__(self, parent, font=None):
+        self.frame = ttk.Frame(parent)
+        self.bar = ttk.Progressbar(self.frame, orient="horizontal",
+                                   mode="determinate", maximum=1000)
+        self.bar.pack(fill="x")
+        # 注意：不能用 textvariable——它与本类 _ui 里的 configure(text=) 互斥，
+        # variable 优先会让文本行永远显示空（2026-12-26 实测踩坑）
+        kw = {"text": "", "foreground": "#a60"}
+        if font is not None:
+            kw["font"] = font
+        self._lab = ttk.Label(self.frame, **kw)
+        self._lab.pack(anchor="e")
+        self._last_t = 0.0
+        self._samples = []
+
+    @property
+    def var(self):
+        return self._lab.cget("textvariable")
+
+    def reset(self):
+        self._last_t = 0.0
+        self._samples = []
+        try:
+            self.bar.configure(value=0)
+            self._lab.configure(text="")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _fmt_eta(sec):
+        if sec >= 3600:
+            return "%d:%02d:%02d" % (sec // 3600, (sec % 3600) // 60, sec % 60)
+        return "%d:%02d" % (sec // 60, sec % 60)
+
+    def _ui(self, r, got, total, speed):
+        try:
+            if not self.frame.winfo_exists():
+                return
+            rr = min(1.0, max(0.0, r))
+            self.bar.configure(value=int(rr * 1000))
+            if rr >= 1:
+                self._lab.configure(text="完成 100% ｜ %.1f MB"
+                                    % (got / 1048576.0))
+                return
+            if total:
+                base = "%.0f%% ｜ %.1f/%.1f MB" % (rr * 100, got / 1048576.0,
+                                                   total / 1048576.0)
+            else:
+                base = "%.1f MB" % (got / 1048576.0)
+            if speed > 0.05:
+                base += " ｜ %.1f MB/s" % speed
+                if total:
+                    base += " ｜ 剩余 " + self._fmt_eta(
+                        max(0, int((total - got) / speed / 1048576.0)))
+            self._lab.configure(text=base)
+        except Exception:
+            pass
+
+    def update_prog(self, r, got=0.0, total=None):
+        now = time.time()
+        rr = min(1.0, max(0.0, float(r)))
+        if now - self._last_t < self.THROTTLE and rr < 1.0:
+            return
+        self._last_t = now
+        if total:
+            got = max(float(got), rr * total)
+        else:
+            got = 0.0
+        self._samples = ([x for x in self._samples if now - x[0] <= 6.0] +
+                         [(now, got)])[-self.WINDOW:]
+        speed = 0.0
+        if len(self._samples) >= 2:
+            dt = self._samples[-1][0] - self._samples[0][0]
+            if dt > 0.2:
+                speed = (self._samples[-1][1] - self._samples[0][1]) / dt
+        try:
+            self.frame.after(0, lambda: self._ui(rr, got, total, speed))
+        except Exception:
+            pass
+
+    def finish(self):
+        self._last_t = 0.0
+        self._samples = []
+        try:
+            if self.frame.winfo_exists():
+                self.bar.configure(value=1000)
+        except Exception:
+            pass

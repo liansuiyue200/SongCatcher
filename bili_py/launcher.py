@@ -82,7 +82,7 @@ class Launcher:
         self.cur = ""
         # 「带文件跳转」要传给转换窗的文件列表（来自下载模块的完成动作）
         self.pending_files = None
-        f = ttk.Frame(root, padding=22)
+        f = ttk.Frame(root, padding=(26, 20))
         f.pack(fill="both", expand=True)
         # 小屏（如 1366x768）放不下 7 张卡时必须有滚动，否则底部卡片与
         # 状态行整块出屏、也拖不回来。Canvas 滚动容器 + 宽度联动。
@@ -105,18 +105,42 @@ class Launcher:
         except Exception:
             inner = f   # 极端情况下退化为原布局（不滚动）
         _V = __import__("version")
-        ttk.Label(f, text="BiliWav " + _V.APP_VERSION,
-                  font=self.ui_bold).pack(in_=inner, anchor="w", pady=(0, 8))
+        # ── 品牌区（第十一轮界面重构）：深蓝横幅 + 大字 + 一句话定位，第一眼定调 ──
+        try:
+            f_big = tkfont.Font(root=root, family=self.ui_bold.actual("family"),
+                                size=24, weight="bold")
+            f_sub = tkfont.Font(root=root, family=self.ui.actual("family"), size=11)
+        except Exception:
+            f_big, f_sub = self.ui_bold, self.ui
+        head = tk.Canvas(inner, height=88, highlightthickness=0, bd=0,
+                         bg="#22334f")
+        head.pack(fill="x", pady=(0, 12))
+        head.create_text(24, 34, anchor="w", text="BiliWav",
+                         font=f_big, fill="#ffffff")
+        head.create_text(24, 66, anchor="w",
+                         text="B 站 / 全网 音乐视频下载 · 格式转换 · 剪辑拼接",
+                         font=f_sub, fill="#9fb3d1")
+        _ver_id = head.create_text(0, 34, anchor="e", text=_V.APP_VERSION,
+                                   font=f_sub, fill="#7f95b8")
+        def _place_ver(_e=None):
+            # 画布刚创建时 winfo_reqwidth()=1，必须等 Configure 事件再定位，
+            # 否则版本号被放到可视区外（2026-12-26 实测踩坑）
+            try:
+                head.coords(_ver_id, head.winfo_width() - 24, 34)
+            except Exception:
+                pass
+        head.bind("<Configure>", _place_ver)
         ttk.Label(f, text="选一个要用的功能；进去后点「主界面」或关掉窗口就能回来。",
-                  foreground="#666", font=self.ui).pack(in_=inner, anchor="w", pady=(0, 16))
+                  foreground="#666", font=self.ui).pack(in_=inner, anchor="w",
+                                                        pady=(0, 12))
         for num, title, desc, key, color in MODULES:
-            card = ttk.LabelFrame(f, padding=(14, 6), text="  %s  " % num)
-            card.pack(in_=inner, fill="x", pady=4)
+            card = ttk.LabelFrame(f, padding=(18, 10), text="  %s  " % num)
+            card.pack(in_=inner, fill="x", pady=6)
             row = ttk.Frame(card)
             row.pack(fill="x", pady=(2, 0))
             ttk.Label(row, text=title, font=self.ui_bold,
                       foreground=color).pack(side="left")
-            ttk.Button(row, text="进入", width=8,
+            ttk.Button(row, text="进 入", width=10,
                        command=lambda k=key: self.open_module(k)).pack(side="right")
             # 描述固定一行、绝不自动换行；与标题之间靠 padding 拉开行距。
             # Xvfb/Xft 下 CJK 字体 metrics 偏小，相邻 Label 不拉开就会叠绘成黑糊子

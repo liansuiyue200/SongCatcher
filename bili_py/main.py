@@ -47,9 +47,9 @@
     convert_core    按钮5/6/7 共用转换引擎：零下载 PCM 组、同源复制、ffmpeg 重封装
     convert_window  按钮5/6/7 共用的体验级窗口：多选排队、进度、取消、完整路径
 
-主界面 7 个按钮：
+主界面 8 个按钮：
     1 模糊搜索下载音乐  2 链接下载音乐  3 模糊搜索下载视频  4 链接下载视频
-    5 转音频格式        6 转视频格式    7 视频转音频
+    5 转音频格式        6 转视频格式    7 视频转音频        8 剪辑 / 拼接
 体验级规格（5/6/7 与视频/链接窗一致）：状态行去重不闪屏、后台线程只投递
 UI 队列、取消真取消、完成给完整绝对路径与大小、关窗后迟到回调不碰旧控件、
 中文失败原因与可走退路、同类窗口不堆叠、显式大号中文字体。
@@ -353,7 +353,7 @@ def selftest():
     ok.append(("短视频窗后台回调有存活守卫",
                "sv_alive" in sv_src and sv_src.count("if sv_alive() else None") >= 2
                and "if not sv_alive()" in sv_src))
-    # 主界面 7 按钮与三个转换模块
+    # 主界面 8 按钮与三个转换模块
     import launcher as L, convert_core as CC, convert_window as CW
     import video_dl as VD, link_music as LM
     ok.append(("主界面恰好 8 个按钮且键不重复",

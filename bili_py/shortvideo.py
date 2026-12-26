@@ -316,7 +316,7 @@ def _ext_of(url, pure):
     return "m4a" if pure else "mp4"
 
 
-def download(res, name, log, cancel=None, ffmpeg=""):
+def download(res, name, log, cancel=None, ffmpeg="", prog=None):
     """把解析结果存成音频文件。返回 (Path, 说明)。
 
     · 有独立音轨 → 直存原始音轨（无需 ffmpeg）
@@ -333,7 +333,7 @@ def download(res, name, log, cancel=None, ffmpeg=""):
     final = NM.unique_final(out / ("%s.%s" % (stem, ext)), log)
     tmp = out / ("%s.tmp.%s" % (stem, ext))
     p = D.download_raw(urls, final, tmp, "", log, cancel,
-                       referer=res.get("page_url", ""))
+                       referer=res.get("page_url", ""), prog=prog)
     if res.get("pure_audio"):
         return p, "原始音轨直存（%s），无需转码组件" % ext
     # 含音轨视频 → 本地解 WAV

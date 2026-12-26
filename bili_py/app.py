@@ -40,7 +40,7 @@ from selection import clean_title, fetch_candidates, iter_candidates
 from download import download_audio
 from ui import (bind_wheel, pick_ui_font, bounded_log_append,
                 BoundedUIQueue, TONE, button_state, fit_to_screen,
-                scrollable_frame)
+                scrollable_frame, DownloadMeter)
 
 class App:
     def __init__(self, root, home_cb=None):
@@ -271,6 +271,10 @@ class App:
         self.status_lab = ttk.Label(f, textvariable=self.status, foreground="#0a6",
                                     wraplength=940)
         self.status_lab.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 8))
+        # 第十一轮：真实下载进度条（百分比+MB+速度+剩余时间），下载时才有内容
+        self.dl_meter = DownloadMeter(f, self.ui)
+        self.dl_meter.frame.grid(row=75, column=0, columnspan=3,
+                                 sticky="ew", pady=(0, 2))
 
         self.logbox = scrolledtext.ScrolledText(f, height=14, wrap="word", font=ui,
                                                 spacing1=7, spacing2=5, spacing3=7,
@@ -527,6 +531,11 @@ class App:
         也别让"失败/取消"顶着成功绿。
         """
         color = TONE.get(tone, TONE["ok"])
+        if s.startswith("✓"):
+            try:
+                self.dl_meter.finish()
+            except Exception:
+                pass
         if getattr(self, "_last_status", None) == s and \
            getattr(self, "_last_tone", None) == color:
             return
@@ -1731,7 +1740,7 @@ class App:
         body = ttk.Frame(f)
         body.pack(fill="both", expand=True)
         tv = ttk.Treeview(body, columns=cols, show="headings", height=14,
-                          selectmode="extended")  # Ctrl多选/Shift连选批量下
+                          selectmode="extended")   # Ctrl/Shift 多选：批量排队下载
         widths = (100, 260, 110, 60, 90, 330, 80)
         for c, w in zip(cols, widths):
             tv.heading(c, text=c)
@@ -1892,29 +1901,29 @@ class App:
                 stvar.set("导出失败：%s" % str(exc)[:90])
 
         def download_sel():
-            # 多选批量：Ctrl/Shift 选多行一起排队下；单选也兼容
-            sels = tv.selection()
+            sels = list(tv.selection())
             if busy[0]:
-                stvar.set("上一批还在下，可点「取消」或等完）")
                 return
             if not sels:
-                stvar.set("先选中行：按住 Ctrl 可多选、Shift 连选，再点下载选中")
+                stvar.set("先在列表里选中条目：按住 Ctrl 多选 / Shift 连选，再点「下载选中」")
                 return
             todo = [items[i] for i in sels]
             dl = [t for t in todo if t["mode"] == "download"]
             skip = len(todo) - len(dl)
             if not dl:
-                stvar.set("选中的 %d 条都拿不到音频直链：请点「打开作品页面」或用 B 站候选窗" % skip)
+                stvar.set("选中的 %d 条都拿不到音频直链：请点「打开作品页面」或改用 B 站候选窗"
+                          % skip)
                 return
             busy[0] = True
             ev = threading.Event()
-            top._dl_cancel = ev
+            top._dl_cancel = ev          # 「取消」按钮同样能停批量队列
             if skip:
-                self.log("    [批量下载] 跳过 %d 条无直链条目（可用「打开作品页面」）" % skip)
-            stvar.set("批量下载：共 %d 条，排队开始…（可点「取消」）" % len(dl))
-            self.log("    [批量下载] 共 %d 条，排队逐个下（单选兼容单条）" % len(dl))
+                self.log("    [批量下载] 跳过 %d 条无音频直链的条目（可点「打开作品页面」）" % skip)
+            stvar.set("批量下载：共 %d 条，排队开始…" % len(dl))
+            self.log("    [批量下载] 共 %d 条，排队逐个下" % len(dl))
             def work():
-                ok, fail, cancel = 0, 0, False
+                ok = fail = 0
+                cancel = False
                 total_mb = 0.0
                 for idx, it in enumerate(dl, 1):
                     if ev.is_set():
@@ -1925,7 +1934,8 @@ class App:
                     self.post(lambda idx=idx, it=it: (
                         stvar.set("[%d/%d] 正在下载：%s ｜ %s"
                                   % (idx, len(dl), it["platform"], it["title"][:40])),
-                        self.log("    [%d/%d] %s ｜ %s" % (idx, len(dl), it["platform"], it["title"][:50]))))
+                        self.log("    [%d/%d] %s ｜ %s"
+                                 % (idx, len(dl), it["platform"], it["title"][:50]))))
                     try:
                         pth = PV.download_item(it, name, self.log, ev)
                         mb = pth.stat().st_size / 1048576.0
@@ -1944,12 +1954,13 @@ class App:
                 def fin():
                     busy[0] = False
                     if cancel:
-                        stvar.set("批量已取消：成功 %d / 失败 %d（已下文件保留）" % (ok, fail))
+                        stvar.set("批量下载已取消：成功 %d / 失败 %d（已下的文件保留）" % (ok, fail))
                     else:
-                        stvar.set("批量完成：成功 %d / 失败 %d ｜ 共 %.1f MB（在 BiliWav下载目录）"
+                        stvar.set("批量下载完成：成功 %d / 失败 %d ｜ 共 %.1f MB（BiliWav下载/音乐）"
                                   % (ok, fail, total_mb))
                     self.set_status("批量下载结束：%d 成功 / %d 失败" % (ok, fail))
-                    self.log("    [批量下载] 结束：成功 %d / 失败 %d ｜ 共 %.1f MB" % (ok, fail, total_mb))
+                    self.log("    [批量下载] 结束：成功 %d / 失败 %d ｜ 共 %.1f MB"
+                             % (ok, fail, total_mb))
                 self.post(fin)
             threading.Thread(target=work, daemon=True).start()
 
@@ -2924,7 +2935,8 @@ class App:
             self.set_status("↓ 下载 / 转码中… 完成后会告诉你完整路径", "busy")
             def w():
                 try:
-                    p = download_audio(cand, n, f_, self.log, ff, self.cancel_dl)
+                    p = download_audio(cand, n, f_, self.log, ff, self.cancel_dl,
+                                       prog=self.dl_meter.update_prog)
                     mb = p.stat().st_size / 1048576.0
                     # 转得快也要给个明确的"装完了、装哪了"，别让人猜
                     self.log("    ✓ 已完成：%s" % p.name)

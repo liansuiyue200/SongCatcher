@@ -24,7 +24,8 @@ import install_ui as IU
 import ffmpeg_bootstrap as FB
 from ui import (bind_wheel, pick_ui_font, pick_ui_font_bold, bounded_log_append,
                 scrollable_frame,
-                BoundedUIQueue, tone_state, lock_controls, fit_to_screen)
+                BoundedUIQueue, tone_state, lock_controls, fit_to_screen,
+                DownloadMeter)
 
 
 class LinkMusicWindow:
@@ -52,6 +53,17 @@ class LinkMusicWindow:
         self.stage_lab = ttk.Label(f, textvariable=self.stvar, foreground="#0a6",
                                    wraplength=900, font=self.ui)
         self.stage_lab.pack(anchor="w")
+        # 第十一轮：真实下载进度条（解析不显示，下载时才有内容）
+        self.dl_meter = DownloadMeter(f, self.ui)
+        self.dl_meter.frame.pack(fill="x", pady=(4, 0))
+        _orig_set_status = self.set_status
+
+        def set_status(s, tone="ok"):
+            if str(s).startswith("✓"):
+                self.dl_meter.finish()
+            return _orig_set_status(s, tone)
+
+        self.set_status = set_status
 
         inp = ttk.Frame(f)
         inp.pack(fill="x", pady=(10, 4))
@@ -484,7 +496,8 @@ class LinkMusicWindow:
         def work():
             try:
                 p, note = SV.download(r, name, lambda s: self.post(lambda: self.say(s)),
-                                      self.cancel, ff)
+                                      self.cancel, ff,
+                                      prog=self.dl_meter.update_prog)
                 def ui():
                     if not self.alive():
                         return
@@ -492,6 +505,7 @@ class LinkMusicWindow:
                     if self.cancel.is_set():
                         self.set_status("已取消下载（已下部分保留可续传）", "warn")
                         return
+                    self.dl_meter.finish()
                     # 状态行放最前：后面写日志/结果框万一抛异常，也不能让状态
                     # 行一直停在"正在下载"（旧版就是这个现象）
                     self.set_status("✓ 已完成 %s（%.1f MB）" %

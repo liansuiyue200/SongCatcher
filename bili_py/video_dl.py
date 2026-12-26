@@ -13,6 +13,7 @@
 """
 import os
 import re
+import time
 import threading
 import tkinter as tk
 from tkinter import ttk, scrolledtext, font as tkfont, filedialog
@@ -29,7 +30,7 @@ import ffmpeg_bootstrap as FB
 from ui import (bind_wheel, pick_ui_font, pick_ui_font_bold, bounded_log_append,
                 scrollable_frame,
                 BoundedUIQueue, tone_state, button_state, lock_controls,
-                fit_to_screen)
+                fit_to_screen, DownloadMeter)
 
 
 class VideoWindow:
@@ -102,6 +103,9 @@ class VideoWindow:
         self.pbar = ttk.Progressbar(f, orient="horizontal", mode="determinate",
                                     maximum=1000)
         self.pbar.pack(fill="x")
+        # 第十一轮：进度文本升级（百分比·MB·速度·剩余时间），与音乐窗同一组件
+        self.dl_meter = DownloadMeter(f, self.ui)
+        self.dl_meter.frame.pack(fill="x")
         self.pct = tk.StringVar(value="")
         ttk.Label(f, textvariable=self.pct, foreground="#a60", font=self.ui).pack(anchor="e")
         self.box = scrolledtext.ScrolledText(f, height=7, wrap="word",
@@ -241,9 +245,26 @@ class VideoWindow:
                 return
             rr = min(1.0, max(0.0, r))   # 不能给闭包变量 r 赋值，否则读 r 时未绑定
             self.pbar["value"] = int(rr * 1000)
+            try:
+                self.dl_meter._ui(rr, getattr(self, "_dl_got", 0),
+                                  getattr(self, "_dl_total", None),
+                                  getattr(self, "_dl_speed", 0.0))
+            except Exception:
+                pass
             self.pct.set("%.0f%%" % (rr * 100) if 0 < rr < 1 else
                          ("完成 100%" if rr >= 1 else ""))
         self.post(ui)
+
+    def set_prog2(self, r, got=0.0, total=None):
+        """进度三参数版：把 got/total 缓存给文本行，速率在窗口侧算。"""
+        self._dl_got, self._dl_total = got, total
+        now = time.time()
+        prev = getattr(self, "_dl_pt", None)
+        pg = getattr(self, "_dl_pg", None)
+        if prev and pg is not None and now > prev and got > pg:
+            self._dl_speed = (got - pg) / (now - prev)
+        self._dl_pt, self._dl_pg = now, got
+        self.set_prog(r)
 
     def on_cancel(self):
         if not self.busy:
@@ -397,6 +418,7 @@ class VideoWindow:
                         self.say("部分平台没响应：" + "、".join(
                             "%s %s" % (PV._NAME.get(k, k), v) for k, v in errs.items()))
                     self.set_prog(1.0)
+                    self.dl_meter.finish()
                 self.post(ui)
             except Exception as exc:
                 _msg = str(exc)[:160]   # except 的 exc 出块即被清除
@@ -1060,13 +1082,14 @@ class VideoWindow:
                 p = D.download_raw(urls, final, tmp, "",
                                    lambda s: self.post(lambda: self.say(s)),
                                    self.cancel, referer=it.get("page_url", ""),
-                                   prog=lambda r: self.set_prog(r))
+                                   prog=lambda r, *a: self.set_prog2(r, *a))
                 mb = p.stat().st_size / 1048576.0
                 def ui():
                     if not self.alive():
                         return
                     self.set_busy(False)
                     self.set_prog(1.0)
+                    self.dl_meter.finish()
                     self.say("✓ 已完成：%s" % p.name)
                     self.say("✓ 文件已保存到：%s" % p)
                     self.say("✓ 大小 %.1f MB｜点「打开目录」可直接查看" % mb)
@@ -1089,6 +1112,7 @@ class VideoWindow:
                         return
                     self.set_busy(False)
                     self.set_prog(0.0)   # 失败/取消别把进度条留在半截
+                    self.dl_meter.finish()
                     if self.cancel.is_set():
                         self.set_stage("已取消下载（已下部分保留，下次可从断点续）", "warn")
                         self.say("已取消，已下部分保留可续传")

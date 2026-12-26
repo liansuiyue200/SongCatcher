@@ -77,6 +77,12 @@ def download_raw(urls: list, final: Path, tmp: Path, bvid: str, log, cancel=None
                             total = (done + cl) if getattr(r, "status", 200) == 206 else (cl or None)
                         except ValueError:
                             pass
+                        if prog:
+                            try:
+                                prog(1.0, final.stat().st_size,
+                                     final.stat().st_size)
+                            except Exception:
+                                pass
                     got, last = done, time.time()
                     with open(part, mode) as fo:
                         while True:
@@ -174,7 +180,7 @@ def try_local_decode(src, dst, log):
 
 
 def download_encoded(urls, final: Path, tmp: Path, bvid: str, fmt: str,
-                     log, cancel=None, ffmpeg: str = "") -> Path:
+                     log, cancel=None, ffmpeg: str = "", prog=None) -> Path:
     """所有非直存格式的统一入口：先落本地音轨，再本地编码。
 
     三级顺序（ffmpeg 只作"本机已有"的兜底，绝不触发官网下载）：
@@ -195,7 +201,7 @@ def download_encoded(urls, final: Path, tmp: Path, bvid: str, fmt: str,
         p.unlink(missing_ok=True)
 
     # ① 落本地音轨
-    download_raw(urls, src, s_tmp, bvid, log, cancel)
+    download_raw(urls, src, s_tmp, bvid, log, cancel, prog=prog)
     reason = ""
     try:
         # ② 本地 PCM 组：系统解码 + 标准库容器封装
@@ -235,7 +241,8 @@ def download_encoded(urls, final: Path, tmp: Path, bvid: str, fmt: str,
             p.unlink(missing_ok=True)
 
 
-def download_audio(cand: dict, filename: str, fmt: str, log, ffmpeg: str = "", cancel=None) -> Path:
+def download_audio(cand: dict, filename: str, fmt: str, log, ffmpeg: str = "",
+                   cancel=None, prog=None) -> Path:
     """按命名窗口给出的文件名与格式输出；多 CDN 轮换，失败抛异常。
 
     filename 不含扩展名；fmt 取 FORMATS 的键（16 种）。
@@ -257,8 +264,9 @@ def download_audio(cand: dict, filename: str, fmt: str, log, ffmpeg: str = "", c
 
     # ★ 零依赖降级主路径：M4A 就是原生音轨，原样直存，不需要 ffmpeg / 不下载组件
     if is_raw(fmt):
-        return download_raw(urls, final, tmp, bvid, log, cancel)
+        return download_raw(urls, final, tmp, bvid, log, cancel, prog=prog)
 
     # ★ 其余 15 种格式统一走：本地 PCM / 系统解码优先 → 已有 ffmpeg 兜底
     #   不在这里查 ffmpeg：零下载组成功时完全不碰它
-    return download_encoded(urls, final, tmp, bvid, fmt, log, cancel, ffmpeg)
+    return download_encoded(urls, final, tmp, bvid, fmt, log, cancel,
+                            ffmpeg, prog=prog)

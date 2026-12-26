@@ -66,8 +66,6 @@ def from_itunes(song):
                     out.append((ms / 1000.0, "iTunes发行时长"))
             if out:
                 break
-        except KeyboardInterrupt:
-            raise
         except Exception:
             continue
     return out
@@ -103,8 +101,6 @@ def _from_wiki(song, lang):
                     if 15 <= v <= 900:
                         vals.append((float(v), "维基时长(%s)" % lang))
         return vals[:6]
-    except KeyboardInterrupt:
-        raise
     except Exception:
         return []
 
@@ -124,8 +120,6 @@ def duration_range(song, log=None):
                lambda s: _from_wiki(s, "en")):
         try:
             vals += fn(song)
-        except KeyboardInterrupt:
-            raise
         except Exception:
             pass
     # 其它平台公开时长（网易云/酷狗）：中文网络歌曲在 iTunes/维基常查不到，
@@ -134,8 +128,6 @@ def duration_range(song, log=None):
         import providers as PV
         _arts, durs = PV.metadata(song)
         vals += [(d, "平台时长") for d in durs]
-    except KeyboardInterrupt:
-        raise
     except Exception:
         pass
     if vals:

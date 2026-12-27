@@ -6,7 +6,7 @@
 
 零第三方依赖 · Windows 开箱即用 · 绿色便携 · 报错透明
 
-[![Version](https://img.shields.io/badge/version-v7.5-6f8bff)](#-版本历史)
+[![Version](https://img.shields.io/badge/version-v7.6-6f8bff)](#-版本历史)
 [![Python](https://img.shields.io/badge/python-3.10%2B-a06bff)](#-环境要求)
 [![Deps](https://img.shields.io/badge/第三方依赖-0-4fd1c5)](#-环境要求)
 [![License](https://img.shields.io/badge/license-个人使用优先-67719a)](#-许可)
@@ -31,7 +31,7 @@
 
 | 模块 | 能做什么 |
 |---|---|
-| 🎧 模糊搜索音乐 | 半句歌词/半个曲名全网搜，热度打分 + 作者交叉核验排序，**Ctrl/Shift 多选批量排队下载** |
+| 🎧 模糊搜索音乐 | 半句歌词/半个曲名全网搜，热度打分 + 作者交叉核验排序，**Ctrl/Shift 多选批量排队下载**；**本地 AI 自动打标伴奏/铃声/蹭词（v7.6，四档可关）** |
 | 🔗 链接下载音乐 | 贴 B 站链接解析音轨直链，直存或本地解码 |
 | 🎬 模糊搜索视频 | 视频直链检测，多选排队 + 合集整单下载 |
 | 📺 链接下载视频 | 贴链接下视频 |
@@ -48,10 +48,10 @@
 
 | 渠道 | 链接 |
 |---|---|
-| GitHub 直下 | [`bili_py_v7.5.zip`](https://github.com/liansuiyue200/SongCatcher/raw/main/bili_py_v7.5.zip) |
-| 国内镜像 | [mirror.ghproxy.com 前缀](https://mirror.ghproxy.com/https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/bili_py_v7.5.zip) |
+| GitHub 直下 | [`bili_py_v7.6.zip`](https://github.com/liansuiyue200/SongCatcher/raw/main/bili_py_v7.6.zip) |
+| 国内镜像 | [mirror.ghproxy.com 前缀](https://mirror.ghproxy.com/https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/bili_py_v7.6.zip) |
 
-> 校验：193,797 B · md5 `f5d5145aa63f10948bd9bfd755a95cf4`
+> 校验：209,350 B · md5 `1f2e82c2397483fc4463c49ac5499a54`
 
 ## 🚀 快速开始
 
@@ -78,6 +78,7 @@ log/                运行与转换失败日志
 
 ## 📜 版本历史
 
+- **v7.6**（2026-12-27）— 本地 AI 相关性判别（relai）：伴奏/铃声/蹭词软标记 ai_bad，四档开关，off 档零开销
 - **v7.5**（2026-12-26）— DownloadMeter 统一下载进度组件；主界面品牌横幅；e2e 实测验证；多选批量与错误透明化定型
 - **v7.4**（2026-12-26）— 大文件转码上限 600→1800 秒；转换失败完整显示 ffmpeg 真实原因；音乐模糊搜索窗多选批量下载
 - **v7.3**（2026-12-23）— 搜索关键词容错、格式存档分档、小屏适配；安全审计（网络超时/写盘原子化/锁与线程纪律）

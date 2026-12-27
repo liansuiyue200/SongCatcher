@@ -18,6 +18,30 @@ from config import (BAD_DERIV, BAD_EXTRA, BAD_GAME_INST, BAD_LIVE,
 from net import search, view_stat
 import duration_intel as DI
 import search_cache as SC
+# relai：本地歌曲相关性判别 AI（v7.6 接入，训练方交付，纯标准库）。
+# 单例延迟加载：weights 损坏/缺失时退回空模型（只剩规则层），绝不抛到主流程。
+import relai_state
+_RELAI_MODEL = None
+
+
+def _relai_model():
+    global _RELAI_MODEL
+    if _RELAI_MODEL is None:
+        try:
+            from relai import RelevanceModel
+            import os as _os
+            _w = _os.path.join(_os.path.dirname(
+                _os.path.abspath(__file__)), "relai", "weights.json")
+            _RELAI_MODEL = RelevanceModel.load(_w)
+        except Exception:
+            _RELAI_MODEL = False      # False = 加载失败，用空模型兜底
+    if _RELAI_MODEL is False:
+        try:
+            from relai import RelevanceModel as _RM
+            return _RM()
+        except Exception:
+            return None
+    return _RELAI_MODEL
 
 def norm(s: str) -> str:
     return re.sub(r"[\s\-_·、，,。.！!？?【】\[\]（）()《》\"']", "", s or "").lower()
@@ -65,6 +89,11 @@ def iter_candidates(song, author, must_kw, opt_kw, opt_author="",
     """
     log = log or (lambda s: None)
     canceled = canceled or (lambda: False)
+    # AI 判别档位：off 连判别都不跑（恒放行）；环境变量 RELAI_LEVEL 已在
+    # relai_state.load() 内置最高优先级（排障/测试覆盖用）。
+    _ai_level = relai_state.load()
+    _ai_thresh = relai_state.THRESH.get(_ai_level, 0.30)
+    _ai_model = _relai_model() if _ai_level != "off" else None
     # 先查这首歌"大概该有多长"：维基/发行资料给出宽松合理区间。
     # 区间内正常，区间外只大幅降权 + 打标记，绝不直接剔除（短曲不会被误杀）。
     # 时长资料也按歌名缓存：iTunes/维基/平台这 5 路联网每次重查最拖速度
@@ -125,7 +154,7 @@ def iter_candidates(song, author, must_kw, opt_kw, opt_author="",
     song_key = nsong[:12] if len(nsong) > 12 else nsong
     drop_nosong = 0
     flag_cnt = dict((k, 0) for k in
-                    ("long", "short", "off_range", "live", "game", "deriv", "marketing"))
+                    ("long", "short", "off_range", "live", "game", "deriv", "marketing", "ai_bad"))
 
     # ★ 详情核对并发：以前逐条 view_stat 串行 + 每条 sleep 0.1s，30 条就是
     #   30 个 15s 超时窗口叠在一起。这里先并发拿回统计，主循环仍按 raw 顺序
@@ -163,6 +192,21 @@ def iter_candidates(song, author, must_kw, opt_kw, opt_author="",
         bracketed = bool(re.search(r"[《【\[][^》】\]]*%s" % re.escape(song_key), title))
         near_head = nlow.find(song_key) <= 14
         flags = set()
+        # ④ AI 相关性判别（v7.6）：query=歌名 × 标题 × UP主 交互特征 + 三层
+        #    硬规则兜底。只打 ai_bad 软标记，剔不剔交给既有设置/本次筛选。
+        if _ai_model is not None:
+            try:
+                _r = _ai_model.predict(song, title, it.get("author", ""))
+                if not _r.get("relevant", True):
+                    _bad = True
+                    if _r.get("via") == "model":
+                        _bad = float(_r.get("prob", 1.0)) < _ai_thresh
+                else:
+                    _bad = False
+                if _bad:
+                    flags.add("ai_bad")
+            except Exception:
+                pass        # 判别器任何异常都不挡候选（放行）
         if not bracketed and (not near_head or hit_words(low, nlow, BAD_MENTION)):
             flags.add("marketing")
         # ③ 其余类别一律"打标记"，不再一刀切剔除

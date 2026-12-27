@@ -1295,6 +1295,20 @@ class App:
         always = tk.BooleanVar(value=bool(cfg["always"]))
         ttk.Checkbutton(f, text="始终以设置为主（每次都按设置算，不再弹本次筛选窗）",
                         variable=always).pack(anchor="w", pady=(14, 2))
+        # —— AI 判别档位（v7.6）：off 连判别都不跑 ——
+        import relai_state as _RS
+        _lv0 = _RS.load()
+        ttk.Separator(f).pack(fill="x", pady=(12, 8))
+        ttk.Label(f, text="AI 相关性判别（伴奏/铃声/蹭词文案由本地 AI 打标）：",
+                  foreground="#555").pack(anchor="w")
+        ttk.Label(f, text="标记是否剔除仍由上面的勾选决定；关闭后完全不跑判别。",
+                  foreground="#888", wraplength=530).pack(anchor="w", pady=(0, 4))
+        _lv = tk.StringVar(value=_lv0)
+        _lvrow = ttk.Frame(f)
+        _lvrow.pack(anchor="w")
+        for _k in _RS.LEVELS:
+            ttk.Radiobutton(_lvrow, text=_RS.LEVEL_DESC[_k], value=_k,
+                            variable=_lv).pack(side="left", padx=(0, 10))
         keep_order = tk.BooleanVar(value=bool(cfg["keep_order"]))
         ttk.Checkbutton(f, text="保持这种顺序（剔除后不重新按分数排序）",
                         variable=keep_order).pack(anchor="w")
@@ -1309,6 +1323,7 @@ class App:
             if save_it:
                 cfg["exclude"] = dict((k, v.get()) for k, v in picks.items())
                 cfg["always"], cfg["keep_order"] = always.get(), keep_order.get()
+                _RS.save(_lv.get())
                 FP.save(cfg, out_dir())
                 self.log("    设置已保存：%s" % FP.summary(cfg))
                 self.set_status("设置已保存｜%s" % FP.summary(cfg))

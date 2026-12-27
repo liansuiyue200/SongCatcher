@@ -26,6 +26,7 @@ CATEGORIES = [
     ("game",      "游戏曲 / 器乐",     "光遇、游戏内、钢琴曲、琴谱、动态谱、纯音乐"),
     ("deriv",     "翻唱 / 改编 / 串烧", "翻唱、cover、DJ版、remix、改编、串烧、二创"),
     ("marketing", "营销 / 蹭字文案",   "开车必听、燃脂舞、文案里提到这几个字、解说切片"),
+    ("ai_bad",    "AI 判不相关",       "本地 AI 判别：伴奏/翻唱/铃声/蹭词文案（软标记，可关）"),
 ]
 KEYS = [k for k, _, _ in CATEGORIES]
 LABEL = dict((k, n) for k, n, _ in CATEGORIES)

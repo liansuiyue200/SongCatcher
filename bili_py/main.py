@@ -528,6 +528,9 @@ def check():
     d = BS.load(NM.out_dir())
     print("批次存档：", BS.summary(d) if d else "无（导入 TXT 后自动创建）")
     print("筛选设置：", FP.summary(FP.load(NM.out_dir())))
+    import relai_state as RS
+    print("AI 判别：", "档位=%s（阈值 %s）" % (
+        RS.load(), RS.THRESH.get(RS.load(), "-") if RS.load() != "off" else "不跑"))
     print("剔除类别：", "、".join(n for _, n, _ in FP.CATEGORIES))
     import search_cache as SC, providers as PV, artist_rules as AR
     import dependency_installer as DI, install_ui as IU, shortvideo as SV

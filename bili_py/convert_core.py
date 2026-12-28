@@ -94,6 +94,122 @@ def duration_hint(src):
     return 0
 
 
+def probe_streams(src, ff=""):
+    """ffmpeg -i 探测流组成：返回 (has_audio, has_video, n_audio, n_video)。
+    探测不了（没有 ffmpeg / 超时 / 文件异常）返回 (None, None, 0, 0)，调用方照旧走原流程。
+    """
+    ff = ff or FB.find_ffmpeg() or ""
+    if not ff or not os.path.isfile(ff):
+        return (None, None, 0, 0)
+    try:
+        p = subprocess.run([ff, "-hide_banner", "-i", str(src)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                           timeout=25)
+        txt = (p.stderr or b"").decode("utf-8", "ignore")
+        na = len(re.findall(r"Stream #\d+:\d+.*: Audio:", txt))
+        nv = len(re.findall(r"Stream #\d+:\d+.*: Video:", txt))
+        return (na > 0, nv > 0, na, nv)
+    except Exception:
+        return (None, None, 0, 0)
+
+def humanize_ff_error(why):
+    """把 ffmpeg error 级 stderr 翻译成人话（逐条替换，没命中保持原文）。"""
+    if not why:
+        return why
+    rules = [
+        ("Output file does not contain any stream",
+         "输出里没有任何流（源文件缺对应的音频/视频轨，或流选择后为空）"),
+        ("Error opening output files", "输出文件打开失败"),
+        ("Error opening output file", "输出文件打开失败"),
+        ("Invalid data found when processing input", "文件数据损坏或不是有效的多媒体文件"),
+        ("Invalid argument", "参数无效（通常是容器与编码组合不兼容）"),
+        ("Permission denied", "文件被占用或没有写入权限（关掉正在播放/占用的程序再试）"),
+        ("No such file or directory", "文件或目录不存在"),
+        ("Immediate exit requested", "ffmpeg 提前退出"),
+        ("Conversion failed!", "转码失败"),
+    ]
+    out = why
+    for eng, cn in rules:
+        if eng in out:
+            out = out.replace(eng, cn)
+    return out
+
+
+def mux_streams(video_src, audio_src, dst, ff="", cancel=None, on_progress=None):
+    """把分开下载的视频流 + 音轨流合流成一个有声 mp4（v7.8）。
+    -c copy 零转码（大文件也就几秒）；进度按已写出的目标文件大小估算
+    （对照两路输入的总字节）。取消到就 terminate。返回 (ok, 中文原因)。
+    """
+    ff = ff or FB.find_ffmpeg() or ""
+    if not ff:
+        return (False, "没找到 ffmpeg，合不了流。到「转音频格式」窗点「获取组件」装一次即可。")
+    if not os.path.isfile(str(video_src)) or not os.path.isfile(str(audio_src)):
+        return (False, "视频流或音轨文件不存在，无法合流")
+    dst = Path(dst)
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    try:
+        total = max(Path(video_src).stat().st_size + Path(audio_src).stat().st_size, 1)
+    except Exception:
+        total = 0
+    cmd = [ff, "-hide_banner", "-y", "-i", str(video_src), "-i", str(audio_src),
+           "-c", "copy", "-movflags", "+faststart", str(dst)]
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE)
+    except Exception as exc:
+        return (False, "ffmpeg 起不来：%s" % str(exc)[:120])
+    try:
+        while True:
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=8)
+                except Exception:
+                    proc.kill()
+                return (False, "已取消合流")
+            try:
+                proc.wait(timeout=0.4)
+                break
+            except subprocess.TimeoutExpired:
+                if on_progress and total:
+                    try:
+                        got = dst.stat().st_size if dst.is_file() else 0
+                        on_progress(min(0.97, got / float(total)))
+                    except Exception:
+                        pass
+        if proc.returncode == 0 and dst.is_file() and dst.stat().st_size > 0:
+            if on_progress:
+                try:
+                    on_progress(1.0)
+                except Exception:
+                    pass
+            return (True, "")
+        err = b""
+        try:
+            if proc.stderr:
+                err = proc.stderr.read()
+        except Exception:
+            pass
+        txt = (err or b"").decode("utf-8", "ignore")
+        return (False, humanize_ff_error("ffmpeg exit %s: %s"
+                                         % (proc.returncode, txt[-300:])))
+    except Exception as exc:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        return (False, "合流失败：%s" % str(exc)[:140])
+    finally:
+        try:
+            if proc.stderr:
+                proc.stderr.close()
+        except Exception:
+            pass
+
+
 def _run_ff(ff, args, log, cancel, total, on_progress):
     """跑一次 ffmpeg：-progress 回投进度；cancel 到就 terminate。返回 (ok, 中文原因)。"""
     cmd = [ff, "-hide_banner", "-loglevel", "error", "-y",
@@ -179,7 +295,7 @@ def _run_ff(ff, args, log, cancel, total, on_progress):
     if cancel.is_set():
         return False, "已取消"
     if rc != 0:
-        why = "；".join(x for x in err if x)[:400]
+        why = humanize_ff_error("；".join(x for x in err if x)[:400])
         return False, ("转码没成功：%s" % why) if why else "转码没成功（容器或编码不兼容）"
     on_progress(1.0)
     return True, ""
@@ -234,6 +350,18 @@ def _convert_one_impl(src, fmt, kind, log, cancel=None, ff="", on_progress=None,
     if ff and not os.path.isfile(ff):
         ff = ""
     on_progress(0.0)
+    # 转码前体检（v7.7）：目标类型明确缺对应流时，先给中文诊断再动手，
+    # 免得大文件白跑一趟最后吐英文。探测不了（无 ffmpeg/超时）就照旧走原流程。
+    if ff and kind in ("audio", "v2a", "video"):
+        _ha, _hv, _na, _nv = probe_streams(src, ff)
+        if _ha is not None:
+            if kind in ("audio", "v2a") and not _ha:
+                raise RuntimeError(
+                    "这个视频里没有音轨（%d 路视频流、0 路音频）——无声视频转不出音频；"
+                    "请换有声音的源文件，或先用「剪辑/拼接」窗口确认文件内容" % _nv)
+            if kind == "video" and not _hv:
+                raise RuntimeError(
+                    "这个文件里没有视频轨（%d 路音频、0 路视频）——纯音频转不成视频格式" % _na)
 
     def finish_check():
         if not tmp.is_file() or tmp.stat().st_size <= 0:

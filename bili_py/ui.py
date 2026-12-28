@@ -370,7 +370,7 @@ class DownloadMeter:
             rr = min(1.0, max(0.0, r))
             self.bar.configure(value=int(rr * 1000))
             if rr >= 1:
-                self._lab.configure(text="完成 100% ｜ %.1f MB"
+                self._lab.configure(text="完成 100%% ｜ %.1f MB"
                                     % (got / 1048576.0))
                 return
             if total:

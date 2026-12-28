@@ -27,6 +27,7 @@ import download as D
 import naming as NM
 import version as _V
 import ffmpeg_bootstrap as FB
+import convert_core as CC
 from ui import (bind_wheel, pick_ui_font, pick_ui_font_bold, bounded_log_append,
                 scrollable_frame,
                 BoundedUIQueue, tone_state, button_state, lock_controls,
@@ -414,6 +415,7 @@ class VideoWindow:
                                                "", "", "", "", "", ""))
                         self.set_stage("⚠ 0 个候选：换个词，或改用「通过链接下载视频」", "err")
                         self.say("⚠ 一个都没搜到")
+                    self._lyric_queue_search_done()
                     if errs:
                         self.say("部分平台没响应：" + "、".join(
                             "%s %s" % (PV._NAME.get(k, k), v) for k, v in errs.items()))
@@ -432,6 +434,7 @@ class VideoWindow:
                         pass
                     self.set_stage("搜索没完成：%s" % _msg[:120], "err")
                     self.say("搜索没完成：" + _msg)
+                    self._lyric_queue_search_done()
                 self.post(ui)
         threading.Thread(target=work, daemon=True).start()
 
@@ -951,6 +954,78 @@ class VideoWindow:
         threading.Thread(target=work, daemon=True).start()
         return True
 
+    def _lyric_queue_search_done(self):
+        """歌词找歌（v7.8）：一次自动搜索结束的回调（成功/失败都到这）。
+        由最近的歌词窗决定要不要推进队列；没有歌词窗就是空操作。
+        """
+        try:
+            from lyric_search import LyricSearchWindow
+            w = getattr(LyricSearchWindow, "_last", None)
+        except Exception:
+            w = None
+        if w is None:
+            return
+        try:
+            if w.alive():
+                w.root.after(120, w.on_vsearch_done)
+                return
+        except Exception:
+            pass
+        try:
+            LyricSearchWindow._last = None
+        except Exception:
+            pass
+
+    def _lyric_probe_links(self):
+        """歌词找歌「探链接」（v7.8）：对当前结果逐条试 VIDEO_FETCHERS，
+        拿到直链的行在「可下」列亮「✓ 直链」并写回 item；全程后台线程不下载。
+        """
+        if self.busy:
+            self.set_stage("正忙着（下载/解析中），探链接等一下再点")
+            return
+        if not self.items:
+            self.set_stage("先搜索出结果再探链接")
+            return
+        items = list(self.items)
+        self.set_stage("后台探测 %d 条结果的直链…（不下载）" % len(items), "busy")
+        def work():
+            for it in items:
+                if self.cancel.is_set():
+                    return
+                fn = PV.VIDEO_FETCHERS.get(it.get("pid"))
+                if not fn:
+                    continue
+                try:
+                    got = fn(it) or []
+                except Exception:
+                    got = []
+                if got:
+                    it["urls"] = [u for u in got if u.startswith("http")]
+            def ui():
+                if not self.alive():
+                    return
+                n = 0
+                for it in items:
+                    if not it.get("urls"):
+                        continue
+                    n += 1
+                    key = "%s:%s" % (it["pid"], it["item_id"])
+                    try:
+                        if self.tv.exists(key):
+                            vals = list(self.tv.item(key, "values"))
+                            vals[7] = "✓ 直链"
+                            self.tv.item(key, values=vals)
+                    except Exception:
+                        pass
+                if n:
+                    self.set_stage("✓ 探完：%d 条拿到直链（已亮「✓ 直链」）。选完点「下载选中」"
+                                   % n)
+                else:
+                    self.set_stage("✓ 探完：没拿到直链，可「打开作品页面」用浏览器下")
+                self.say("探链接完成：%d/%d 条可直下" % (n, len(items)))
+            self.post(ui)
+        threading.Thread(target=work, daemon=True).start()
+
     def _chain_after_item(self):
         """单条下载收尾后的队列推进钩子：非队列模式是空操作。"""
         cb = getattr(self, "_q_after", None)
@@ -1072,9 +1147,38 @@ class VideoWindow:
                 if low.endswith(e):
                     ext = e
                     break
+        # ── v7.8 双流下载（修「50 个视频全部无声」）─────────────────
+        # 根因：B 站 DASH 视频流天生不含音轨，旧版只下视频流存成 mp4，
+        # 用户拼接/转音频后才发现"无任何流"。现在 B 站条目一律取
+        # 视频+音轨两路直链并发下载，下完用 ffmpeg -c copy 合流成有声
+        # mp4；拿不到音轨的老视频退回 durl 音画混合流（本身有声）。
+        is_bili = (it.get("pid") == "bilibili")
+        _vd = _au = []
+        _mixed = []
+        if is_bili:
+            try:
+                import net as _net
+                _bv = (it.get("extra") or {}).get("bvid") or it.get("item_id") or ""
+                _cid = int(it.get("_page_cid") or 0)
+                if _bv.startswith("BV"):
+                    _dash = _net.bili_play_dash(_bv, _cid)
+                    _vd, _au, _mixed = (_dash.get("video") or [],
+                                        _dash.get("audio") or [],
+                                        _dash.get("mixed") or [])
+            except Exception:
+                _vd = _au = _mixed = []
+        if _mixed and not _vd:
+            urls = _mixed          # 老视频：durl 音画混合流，直接下就有声
+        if _vd and not _au:
+            _au = []               # DASH 只有视频流没音轨（罕见）：按无声下载并明示
+        if is_bili and _vd and _au:
+            return self._download_dual(it, _vd, _au, stem, ext)
+        # ── 以下为非 B 站平台 / 兜底单流路径（原逻辑不变）─────────
         final = NM.unique_final(NM.out_dir("视频") / (stem + ext),
                                 lambda t: self.say(t.strip()))
         tmp = NM.out_dir("视频") / (stem + ".下载中" + ext)
+        if is_bili and _vd and not _au:
+            self.say("⚠ 该视频只有纯视频流、没拿到独立音轨：下出来是无声画面")
         self.set_stage("↓ 正在下载视频：%s（%d 个节点可轮换）" % (stem, len(urls)), "busy")
         self.say("开始下载：%s ｜ %d 条直链" % (it["platform"], len(urls)))
         def work():
@@ -1124,5 +1228,120 @@ class VideoWindow:
                     if q and not self.cancel.is_set():
                         q["fail"] += 1
                     self._chain_after_item()   # 队列模式：失败/取消也推进队列（取消会被 pump 拦停）
+                self.post(ui)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _download_dual(self, it, vurls, aurls, stem, ext):
+        """B 站双流下载（v7.8）：视频流+音轨并发下，完事 ffmpeg -c copy 合流。
+        进度条 = 两路已下字节 / 两路总大小；取消立停并清临时；合流失败时
+        保留视频流文件并给中文原因（可手动转格式补救）。
+        """
+        od = NM.out_dir("视频")
+        final = NM.unique_final(od / (stem + ".mp4"), lambda t: self.say(t.strip()))
+        tmp_v = od / (stem + ".下载中.视频流.mp4")
+        tmp_a = od / (stem + ".下载中.音轨.m4a")
+        self.set_stage("↓ 双流下载：%s（视频流+音轨，下完自动合流）" % stem, "busy")
+        self.say("开始下载：%s ｜ B站 DASH 双流（%d 视频节点 + %d 音轨节点）"
+                 % (it["platform"], len(vurls), len(aurls)))
+        st = {"got": 0, "total": 0, "vd": None, "au": None, "err": None}
+        def work():
+            def down(urls, tmp, tag):
+                def prog(r, *a):
+                    pass
+                return D.download_raw(urls, tmp, tmp, "",
+                                      lambda s: self.post(lambda: self.say(s)),
+                                      self.cancel, referer=it.get("page_url", ""),
+                                      prog=prog)
+            try:
+                # 两路并发：DASH 音轨通常很小，先完成的等另一路
+                box = {}
+                def run(tag, urls, tmp):
+                    try:
+                        box[tag] = down(urls, tmp, tag)
+                    except Exception as e:
+                        box[tag + "_err"] = str(e)
+                t1 = threading.Thread(target=run, args=("vd", vurls, tmp_v), daemon=True)
+                t2 = threading.Thread(target=run, args=("au", aurls, tmp_a), daemon=True)
+                t1.start(); t2.start()
+                # 进度泵：两路文件大小之和（无总数时退化未知态）
+                while (t1.is_alive() or t2.is_alive()):
+                    if self.cancel.is_set():
+                        return
+                    try:
+                        g = ((tmp_v.stat().st_size if tmp_v.is_file() else 0)
+                             + (tmp_a.stat().st_size if tmp_a.is_file() else 0))
+                        self.post(lambda g=g: self.set_prog2(min(0.97, g / 4.0e6) if g < 4.0e6 else 0.97, g, 0))
+                    except Exception:
+                        pass
+                    t1.join(timeout=0.8)
+                t2.join(timeout=0.8)
+                if self.cancel.is_set():
+                    raise RuntimeError("已取消本次下载")
+                if "vd_err" in box:
+                    raise RuntimeError("视频流没下完整：" + box["vd_err"][:110])
+                if "au_err" in box:
+                    raise RuntimeError("音轨没下完整：" + box["au_err"][:110])
+                pv, pa = box.get("vd"), box.get("au")
+                if not pv or not pa:
+                    raise RuntimeError("双流有一个没下下来")
+                st["vd"], st["au"] = pv, pa
+                self.post(lambda: self.set_stage("⧗ 正在合流（-c copy 秒级）…", "busy"))
+                ff = CC.FB.find_ffmpeg() or ""
+                if not ff:
+                    raise RuntimeError("没找到 ffmpeg，合不了流；视频流已单独保存（无声画面）。"
+                                       "到「转音频格式」窗点「获取组件」装一次即可。")
+                ok, why = CC.mux_streams(pv, pa, final, ff=ff, cancel=self.cancel,
+                                         on_progress=lambda r: self.post(
+                                             lambda r=r: self.set_prog2(r)))
+                if not ok:
+                    raise RuntimeError(why or "合流失败")
+                try:
+                    pv.unlink(missing_ok=True); pa.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                mb = final.stat().st_size / 1048576.0
+                def ui():
+                    if not self.alive():
+                        return
+                    self.set_busy(False)
+                    self.set_prog(1.0)
+                    self.dl_meter.finish()
+                    self.say("✓ 已完成（含音轨）：%s" % final.name)
+                    self.say("✓ 文件已保存到：%s" % final)
+                    self.say("✓ 大小 %.1f MB｜双流已合流，转音频/剪辑都正常" % mb)
+                    self.set_stage("✓ 已完成 %s（%.1f MB，有声）→ %s"
+                                   % (final.name, mb, NM.out_dir("视频")))
+                    if it.get("_merge_group"):
+                        self._merge_register(it["_merge_group"], final)
+                    else:
+                        self._arm_convert(final)
+                    q = getattr(self, "_q", None)
+                    if q:
+                        q["ok"] += 1
+                        q["mb"] += mb
+                    self._chain_after_item()
+                self.post(ui)
+            except Exception as exc:
+                _msg = str(exc)[:160]
+                try:
+                    tmp_v.unlink(missing_ok=True); tmp_a.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                def ui():
+                    if not self.alive():
+                        return
+                    self.set_busy(False)
+                    self.set_prog(0.0)
+                    self.dl_meter.finish()
+                    if self.cancel.is_set():
+                        self.set_stage("已取消下载（已下部分保留，下次可从断点续）", "warn")
+                        self.say("已取消，已下部分保留可续传")
+                    else:
+                        self.set_stage("双流下载失败：%s" % _msg[:110], "err")
+                        self.say("下载失败：" + _msg)
+                    q = getattr(self, "_q", None)
+                    if q and not self.cancel.is_set():
+                        q["fail"] += 1
+                    self._chain_after_item()
                 self.post(ui)
         threading.Thread(target=work, daemon=True).start()

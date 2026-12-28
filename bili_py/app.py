@@ -77,6 +77,7 @@ class App:
         self._batch_item_t0 = 0.0
         self._batch_busy = False
         self._watch_on = True
+        self._lyric_queue = []   # 歌词找歌的自动下载队列（v7.8，空=普通批次）
         # 作者交叉核验（只在没填必选作者时启用）
         self.author_evidence = None
         self._evidence_cb = None
@@ -867,6 +868,8 @@ class App:
         self._prefetch = {}
         self.log("═" * 44)
         self.log("继续上次批次：%s" % BS.summary(d))
+        if getattr(self, "_lyric_queue", None):
+            self.log("　歌词找歌批次：本存档继续自动下载")
         button_state(self.btn, False)
         button_state(self.stop_btn, True)
         button_state(self.resume_btn, False)
@@ -909,6 +912,39 @@ class App:
                  "从第 %d/%d 首接着跑" % (nxt, len(self.batch)))
         self.set_status("批次已停止｜断点在第 %d 首，可继续" % nxt, "warn")
 
+    def _lyric_q_on_batch_next(self):
+        """歌词找歌（v7.8）自动确认：队列非空时每首候选窗弹出后自动
+        全选并点「下载选中」，不用人工逐首点；队空时恢复人工模式。
+        """
+        q = getattr(self, "_lyric_queue", None)
+        if not q:
+            return
+        q.pop(0)
+        self.root.after(600, self._lyric_q_pick_all)
+
+    def _lyric_q_pick_all(self):
+        """把当前候选窗的全部候选选中并触发批量下载（歌词找歌专用）。"""
+        tv = getattr(self, "picker_tv", None)
+        try:
+            if tv is None or not tv.winfo_exists():
+                return
+        except Exception:
+            return
+        iids = list(tv.get_children())
+        if not iids:
+            self._batch_mark("无合规候选")
+            self._batch_next()
+            return
+        tv.selection_set(iids)
+        self.log("    ♪ 歌词找歌：自动选满 %d 条并开始下载" % len(iids))
+        for w in tv.winfo_toplevel().winfo_children():
+            try:
+                if isinstance(w, ttk.Button) and str(w.cget("text")).startswith("下载选中"):
+                    w.invoke()
+                    return
+            except Exception:
+                pass
+
     def _batch_next(self):
         """推进队列；所有界面动作都回到主线程执行。"""
         self.post(self._batch_next_ui)
@@ -931,6 +967,8 @@ class App:
     def _batch_next_ui(self):
         if not self.batch_active:
             return
+        if getattr(self, "_lyric_queue", None):
+            self._lyric_q_on_batch_next()
         if self.batch_idx >= len(self.batch):
             n = len(self.batch)
             self.batch_active = False
@@ -945,6 +983,9 @@ class App:
                 self.batch_doc["finished"] = True
                 BS.save(self.batch_doc, out_dir())
             self.log("    ✓ 批次跑完：共 %d 首，弹窗已全部处理；断点存档已标记完成" % n)
+            if getattr(self, "_lyric_queue", None):
+                self.log("    ✓ 歌词找歌：全部搜完下完")
+                self._lyric_queue = []
             self.set_status("✓ 批次跑完（%d 首）；下载文件夹：%s" % (n, out_dir()))
             return
         # 推进前先把上一首遗留的候选窗/命名窗清干净，绝不让旧窗被新窗盖住

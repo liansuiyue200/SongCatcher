@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """main.py · 总驱动。直接 `python main.py` 就能跑全部。
 
-    python main.py              启动 7 按钮主界面
+    python main.py              启动 9 按钮主界面
     python main.py --app        跳过主界面，直接开音乐模糊搜索窗（排障用）
     python main.py --check      不联网体检：模块、依赖、格式表、输出目录
     python main.py --selftest   离线逻辑自检（过滤/打分/命名/格式/主界面规格）
@@ -41,15 +41,16 @@
                      yt-dlp 库 / 自研短链与内嵌 JSON / 可选自部署服务，
                      无独立音轨时由系统解码器转 WAV
     link_check      链接平台名前缀、格式与可达性检测
-    launcher        7 按钮主界面（唯一入口），模块关闭/点「主界面」即回到它
+    launcher        9 按钮主界面（唯一入口），模块关闭/点「主界面」即回到它
     link_music      按钮2 通过链接下载音乐：解析音轨直链 → 直存/本地解码
     video_dl        按钮3/4 通过模糊搜索/链接下载视频（7 平台并发、视频直链）
     convert_core    按钮5/6/7 共用转换引擎：零下载 PCM 组、同源复制、ffmpeg 重封装
     convert_window  按钮5/6/7 共用的体验级窗口：多选排队、进度、取消、完整路径
 
-主界面 8 个按钮：
+主界面 9 个按钮：
     1 模糊搜索下载音乐  2 链接下载音乐  3 模糊搜索下载视频  4 链接下载视频
     5 转音频格式        6 转视频格式    7 视频转音频        8 剪辑 / 拼接
+    9 歌词找歌
 体验级规格（5/6/7 与视频/链接窗一致）：状态行去重不闪屏、后台线程只投递
 UI 队列、取消真取消、完成给完整绝对路径与大小、关窗后迟到回调不碰旧控件、
 中文失败原因与可走退路、同类窗口不堆叠、显式大号中文字体。
@@ -356,8 +357,8 @@ def selftest():
     # 主界面 8 按钮与三个转换模块
     import launcher as L, convert_core as CC, convert_window as CW
     import video_dl as VD, link_music as LM
-    ok.append(("主界面恰好 8 个按钮且键不重复",
-               len(L.MODULES) == 8 and len({m[3] for m in L.MODULES}) == 8))
+    ok.append(("主界面恰好 9 个按钮且键不重复",
+               len(L.MODULES) == 9 and len({m[3] for m in L.MODULES}) == 9))
     # 致命回归：点任何按钮后窗口必须真的可见，不能被 transient 连带撤下
     import launcher as _L
     lsrc = inspect.getsource(_L.Launcher.open_module)

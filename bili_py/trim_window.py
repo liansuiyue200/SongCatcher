@@ -559,7 +559,8 @@ class TrimWindow:
             return False, "处理超时（600 秒上限）"
         if proc.returncode != 0:
             tail = [l for l in (_err or "").strip().splitlines() if l.strip()][-3:]
-            return False, "ffmpeg 报错：%s" % ("；".join(tail) or ("返回码 %d" % proc.returncode))
+            _msg = "；".join(tail) or ("返回码 %d" % proc.returncode)
+            return False, "ffmpeg 报错：%s" % CC.humanize_ff_error(_msg)
         return True, ""
 
     # ---------- 取消 / 安装 / 打开目录 ----------

@@ -160,6 +160,68 @@ def bili_video_urls(bvid: str, cid: int = 0) -> list:
     return urls[:MAX_CDN] if "MAX_CDN" in globals() else urls[:8]
 
 
+
+
+def bili_play_dash(bvid: str, cid: int = 0, qn: int = 64) -> dict:
+    """B 站 playurl 的 DASH 流信息（v7.8 视频双流下载用）。
+    返回 {"video": [url,...], "audio": [url,...], "mixed": [url,...]}：
+      · video：DASH 纯视频流（按带宽降序，baseUrl+backupUrl，host 去重）
+      · audio：DASH 纯音轨（按码率降序，同上；老视频可能为空）
+      · mixed：无 dash 时的 durl 音画混合流（本身有声，直接下即可，不用合流）
+    与 bili_video_urls / bili_audio_urls 同口径，一次请求同时拿两路流：
+    下载时二次请求不仅慢，直链有时效还可能换 CDN，合流用必须同批直链。
+    """
+    import urllib.parse
+    if not cid:
+        d = bili_get("https://api.bilibili.com/x/web-interface/view?bvid=" + bvid)
+        cid = ((d or {}).get("data") or {}).get("cid", 0) if d else 0
+    if not cid:
+        return {"video": [], "audio": [], "mixed": []}
+    u = ("https://api.bilibili.com/x/player/playurl?bvid=" + bvid
+         + "&cid=" + str(cid) + "&qn=" + str(qn) + "&fnval=16&fnver=0&fourk=0")
+    data = (bili_get(u) or {}).get("data") or {}
+
+    def add(urls, hosts, x):
+        if not x:
+            return
+        try:
+            h = urllib.parse.urlsplit(x).netloc
+        except Exception:
+            return
+        if h and h not in hosts:
+            hosts.add(h)
+            urls.append(x)
+
+    out = {"video": [], "audio": [], "mixed": []}
+    hosts = set()
+    dash = data.get("dash") or {}
+    vs = dash.get("video") or []
+    if vs:
+        vs = sorted(vs, key=lambda v: -(v.get("bandwidth") or 0))
+        v = vs[0]
+        add(out["video"], hosts, v.get("baseUrl") or v.get("base_url"))
+        bak = v.get("backupUrl") or v.get("backup_url") or []
+        if isinstance(bak, str):
+            bak = [bak]
+        for b in bak:
+            add(out["video"], hosts, b)
+    hosts2 = set()
+    au = dash.get("audio") or []
+    if au:
+        au = sorted(au, key=lambda a: -(a.get("bandwidth") or 0))
+        a = au[0]
+        add(out["audio"], hosts2, a.get("baseUrl") or a.get("base_url"))
+        bak = a.get("backupUrl") or a.get("backup_url") or []
+        if isinstance(bak, str):
+            bak = [bak]
+        for b in bak:
+            add(out["audio"], hosts2, b)
+    if not out["video"]:
+        for d in (data.get("durl") or [])[:3]:
+            add(out["mixed"], hosts2, (d or {}).get("url"))
+    return out
+
+
 def view_pages(bvid: str) -> list:
     """取 B 站视频的分P 列表（合集/多P 视频）。
 

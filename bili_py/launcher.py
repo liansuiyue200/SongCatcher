@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""launcher.py · 主界面：7 个主按钮，点一个进一个功能模块。
+"""launcher.py · 主界面：9 个主按钮，点一个进一个功能模块。
 
 1 通过模糊搜索下载音乐 → app.App（现有全部功能原样保留）
 2 通过链接下载音乐     → link_music.LinkMusicWindow
@@ -44,6 +44,9 @@ MODULES = [
     ("7", "视频转音频",
      "本地视频抽出音轨：WAV 等 PCM 零下载，M4A 无损抽轨，其余用本机组件",
      "v2a", "#a46"),
+    ("9", "歌词找歌",
+     "哼两句歌词、或选个音频让 AI 听唱词 → 找出含这段词的歌 → 弹窗选音频/视频 → 候选多选或自动连下",
+     "lyric_search", "#5a8"),
     ("8", "剪辑 / 拼接",
      "音频视频剪掉一段留中间、多个文件拼成一条；支持按B站章节剪；WAV 零组件",
      "trim", "#668"),
@@ -197,6 +200,9 @@ class Launcher:
             elif key == "music_link":
                 import link_music
                 link_music.LinkMusicWindow(host, home_cb=self.back)
+            elif key == "lyric_search":
+                import lyric_search
+                lyric_search.LyricSearchWindow(host, home_cb=self.back)
             elif key in ("video_search", "video_link"):
                 import video_dl
                 video_dl.VideoWindow(

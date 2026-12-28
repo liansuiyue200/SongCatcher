@@ -6,7 +6,7 @@
 
 零第三方依赖 · Windows 开箱即用 · 绿色便携 · 报错透明
 
-[![Version](https://img.shields.io/badge/version-v7.6-6f8bff)](#-版本历史)
+[![Version](https://img.shields.io/badge/version-v7.9-6f8bff)](#-版本历史)
 [![Python](https://img.shields.io/badge/python-3.10%2B-a06bff)](#-环境要求)
 [![Deps](https://img.shields.io/badge/第三方依赖-0-4fd1c5)](#-环境要求)
 [![License](https://img.shields.io/badge/license-个人使用优先-67719a)](#-许可)
@@ -32,6 +32,9 @@
 | 模块 | 能做什么 |
 |---|---|
 | 🎧 模糊搜索音乐 | 半句歌词/半个曲名全网搜，热度打分 + 作者交叉核验排序，**Ctrl/Shift 多选批量排队下载**；**本地 AI 自动打标伴奏/铃声/蹭词（v7.6，四档可关）** |
+| 📝 歌词找歌 | 只记得歌词记不住歌名？哼两句，从网易云歌词库把歌找出来，自动排队下载（v7.8） |
+| 🎤 听音写字 | 选个音频/视频，本地识别唱词、繁转简，自动填进搜索框（v7.9） |
+| 🔊 视频带声 | B 站视频下载自动双流合流，下完就是有声完整视频（v7.8） |
 | 🔗 链接下载音乐 | 贴 B 站链接解析音轨直链，直存或本地解码 |
 | 🎬 模糊搜索视频 | 视频直链检测，多选排队 + 合集整单下载 |
 | 📺 链接下载视频 | 贴链接下视频 |
@@ -48,10 +51,11 @@
 
 | 渠道 | 链接 |
 |---|---|
-| GitHub 直下 | [`bili_py_v7.6.zip`](https://github.com/liansuiyue200/SongCatcher/raw/main/bili_py_v7.6.zip) |
-| 国内镜像 | [mirror.ghproxy.com 前缀](https://mirror.ghproxy.com/https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/bili_py_v7.6.zip) |
+| GitHub 直下 | [`bili_py_v7.9.zip`](https://github.com/liansuiyue200/SongCatcher/raw/main/bili_py_v7.9.zip) |
+| 国内镜像 | [mirror.ghproxy.com 前缀](https://mirror.ghproxy.com/https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/bili_py_v7.9.zip) |
+| **整包（懒人）** | [Release v7.9](https://github.com/liansuiyue200/SongCatcher/releases/tag/v7.9)：win64 / linux-arm64 内置引擎+模型，解压即跑零下载 |
 
-> 校验：209,350 B · md5 `1f2e82c2397483fc4463c49ac5499a54`
+> 校验：236,921 B · md5 `0e943c789dec983e6d250ea222b2f0c1`（整包校验值见 Release 页）
 
 ## 🚀 快速开始
 
@@ -78,6 +82,9 @@ log/                运行与转换失败日志
 
 ## 📜 版本历史
 
+- **v7.9**（2026-12-28）— 「听音写字」（whisper.cpp 唱词识别→填搜索框，繁转简）；relai 升级（样本 2988，歌词式查询 97%）；多平台发布包（win64 / linux-arm64 内置整包）
+- **v7.8**（2026-12-27）— 新功能「歌词找歌」（网易云歌词库）；DASH 双流合流修复视频无声
+- **v7.7**（2026-12-27）— 转码前流探测 + ffmpeg 报错中文化，大文件不再白跑
 - **v7.6**（2026-12-27）— 本地 AI 相关性判别（relai）：伴奏/铃声/蹭词软标记 ai_bad，四档开关，off 档零开销
 - **v7.5**（2026-12-26）— DownloadMeter 统一下载进度组件；主界面品牌横幅；e2e 实测验证；多选批量与错误透明化定型
 - **v7.4**（2026-12-26）— 大文件转码上限 600→1800 秒；转换失败完整显示 ffmpeg 真实原因；音乐模糊搜索窗多选批量下载
@@ -106,6 +113,14 @@ v7.4 起不会了：界面完整显示 ffmpeg 原始报错，并写入 <code>log
 统一在程序旁 <code>BiliWav下载/</code>，按类型自动分目录，不会乱存。
 </details>
 
+<details>
+<summary><b>听音写字要联网吗？</b></summary>
+识别走本地 whisper.cpp，唱词不上传。首次使用自动下载引擎与模型（走镜像）；或直接下 Release 内置整包，解压即用。
+</details>
+<details>
+<summary><b>README 截图刷不出来？</b></summary>
+到 GitHub 图片线路的网络问题，刷新或换网络即可；急用走 mirror.ghproxy.com 前缀的图片 raw 地址。
+</details>
 <details>
 <summary><b>会收费/加广告吗？</b></summary>
 不会。个人使用优先，无广告无上报无后门，代码全部开源可自行审阅。

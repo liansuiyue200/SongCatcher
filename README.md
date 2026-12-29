@@ -25,7 +25,7 @@
 
 | 主界面 | 音乐搜索 · 多选批量 |
 |---|---|
-| ![主界面](sc_shot_launcher.png) | ![音乐搜索](sc_shot_music.png) |
+| ![主界面](https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/sc_shot_launcher.png) | ![音乐搜索](https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/sc_shot_music.png) |
 
 ## ✨ 功能总览
 

@@ -25,7 +25,7 @@
 
 | 主界面 | 音乐搜索 · 多选批量 |
 |---|---|
-| ![主界面](https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/sc_shot_launcher.png) | ![音乐搜索](https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/sc_shot_music.png) |
+| ![主界面](https://liansuiyue200.github.io/SongCatcher/sc_shot_launcher.png) | ![音乐搜索](https://liansuiyue200.github.io/SongCatcher/sc_shot_music.png) |
 
 ## ✨ 功能总览
 
@@ -116,10 +116,6 @@ v7.4 起不会了：界面完整显示 ffmpeg 原始报错，并写入 <code>log
 <details>
 <summary><b>听音写字要联网吗？</b></summary>
 识别走本地 whisper.cpp，唱词不上传。首次使用自动下载引擎与模型（走镜像）；或直接下 Release 内置整包，解压即用。
-</details>
-<details>
-<summary><b>README 截图刷不出来？</b></summary>
-到 GitHub 图片线路的网络问题，刷新或换网络即可；急用走 mirror.ghproxy.com 前缀的图片 raw 地址。
 </details>
 <details>
 <summary><b>会收费/加广告吗？</b></summary>

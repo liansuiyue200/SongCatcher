@@ -105,7 +105,7 @@ def ensure_engine() -> Path | None:
     if p:
         return p
     if not _is_windows():
-        print("✗ Linux 下无预编译包：请源码编译（见 README），或把 whisper-cli 放入 bin/")
+        print("✗ 本包未内置 Linux 引擎：把 whisper-cli 放入 singasr/bin/（arm64 内置版已自带），或自行源码编译 whisper.cpp")
         return None
     got = _latest_win_asset()
     if got:

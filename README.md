@@ -6,7 +6,7 @@
 
 零第三方依赖 · Windows 开箱即用 · 绿色便携 · 报错透明
 
-[![Version](https://img.shields.io/badge/version-v7.9-6f8bff)](#-版本历史)
+[![Version](https://img.shields.io/badge/version-v7.9.1-6f8bff)](#-版本历史)
 [![Python](https://img.shields.io/badge/python-3.10%2B-a06bff)](#-环境要求)
 [![Deps](https://img.shields.io/badge/第三方依赖-0-4fd1c5)](#-环境要求)
 [![License](https://img.shields.io/badge/license-个人使用优先-67719a)](#-许可)
@@ -51,11 +51,11 @@
 
 | 渠道 | 链接 |
 |---|---|
-| GitHub 直下 | [`bili_py_v7.9.zip`](https://github.com/liansuiyue200/SongCatcher/raw/main/bili_py_v7.9.zip) |
-| 国内镜像 | [mirror.ghproxy.com 前缀](https://mirror.ghproxy.com/https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/bili_py_v7.9.zip) |
-| **整包（懒人）** | [Release v7.9](https://github.com/liansuiyue200/SongCatcher/releases/tag/v7.9)：win64 / linux-arm64 内置引擎+模型，解压即跑零下载 |
+| GitHub 直下 | [`bili_py_v7.9.1.zip`](https://github.com/liansuiyue200/SongCatcher/raw/main/bili_py_v7.9.1.zip) |
+| 国内镜像 | [mirror.ghproxy.com 前缀](https://mirror.ghproxy.com/https://raw.githubusercontent.com/liansuiyue200/SongCatcher/main/bili_py_v7.9.1.zip) |
+| **整包（懒人）** | [Release v7.9.1](https://github.com/liansuiyue200/SongCatcher/releases/tag/v7.9.1)：win64 / linux-arm64 内置引擎+模型，解压即跑零下载 |
 
-> 校验：236,921 B · md5 `0e943c789dec983e6d250ea222b2f0c1`（整包校验值见 Release 页）
+> 校验：238,403 B · md5 `ce71067b05537be63c66c0c8542f3265`（整包校验值见 Release 页）
 
 ## 🚀 快速开始
 
@@ -82,6 +82,7 @@ log/                运行与转换失败日志
 
 ## 📜 版本历史
 
+- **v7.9.1**（2026-12-29）— 发布包易用性：包内自带「使用说明.txt」+ Windows 启动器 `启动BiliWav.bat`（双击报错看得见）；清理运行状态文件；win64 包瘦身
 - **v7.9**（2026-12-28）— 「听音写字」（whisper.cpp 唱词识别→填搜索框，繁转简）；relai 升级（样本 2988，歌词式查询 97%）；多平台发布包（win64 / linux-arm64 内置整包）
 - **v7.8**（2026-12-27）— 新功能「歌词找歌」（网易云歌词库）；DASH 双流合流修复视频无声
 - **v7.7**（2026-12-27）— 转码前流探测 + ffmpeg 报错中文化，大文件不再白跑

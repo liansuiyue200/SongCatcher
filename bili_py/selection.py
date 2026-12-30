@@ -43,8 +43,39 @@ def _relai_model():
             return None
     return _RELAI_MODEL
 
+_T2S_CACHE = False
+def _t2s_map():
+    """繁→简映射（复用 relai 高频字表，防御式加载；失败=None 原样返回）。"""
+    global _T2S_CACHE
+    if _T2S_CACHE is False:
+        try:
+            from relai.core import _T2S as _M
+            _T2S_CACHE = _M
+        except Exception:
+            _T2S_CACHE = None
+    return _T2S_CACHE
+
+# 增补表（v7.9.4b）：relai 表偏唱词用字，这里补人名/歌名/UP名高频繁体字。
+_SUPP_PAIRS = (
+    "倫伦", "傑杰", "鄧邓", "陳陈", "楊杨", "孫孙", "謝谢", "黃黄",
+    "劉刘", "蕭萧", "鄭郑", "馮冯", "呂吕", "溫温", "盧卢", "韓韩",
+    "趙赵", "羅罗", "蔣蒋", "龔龚", "聶聂", "賈贾", "輯辑", "萬万",
+    "週周", "場场", "觀观", "歡欢", "變变", "靈灵", "臺台", "灣湾",
+    "兩两", "讚赞", "熱热", "東东", "聯联", "歐欧", "蘇苏", "藝艺",
+    "術术", "專专", "鬧闹", "鳳凤", "險险", "讀读", "講讲", "護护",
+    "環环", "蘭兰", "寶宝", "燦灿", "爛烂", "維维", "納纳", "蘋苹",
+    "職职", "嚴严", "賽赛", "績绩", "償偿", "擔担", "據据", "擬拟",
+)
+_SUPP = str.maketrans("".join(p[0] for p in _SUPP_PAIRS),
+                      "".join(p[1] for p in _SUPP_PAIRS))
+
 def norm(s: str) -> str:
-    return re.sub(r"[\s\-_·、，,。.！!？?【】\[\]（）()《》\"']", "", s or "").lower()
+    t = s or ""
+    _m = _t2s_map()
+    if _m:
+        t = t.translate(_m)
+    t = t.translate(_SUPP)
+    return re.sub(r"[\s\-_·、，,。.！!？?【】\[\]（）()《》\"']", "", t).lower()
 
 
 def clean_title(s: str) -> str:
@@ -160,13 +191,40 @@ def iter_candidates(song, author, must_kw, opt_kw, opt_author="",
     #   30 个 15s 超时窗口叠在一起。这里先并发拿回统计，主循环仍按 raw 顺序
     #   处理（保序 = 结果可复现），流式 yield 的节奏不变。
     batch = raw[:CANDIDATES + 10]
+    # 作者保底（v7.9.4）：用户已确认「就是这个歌手」，但候选批按 bvid 序截断，
+    # 真唱版可能在线外 → 把截断线外「标题含歌名 + 标题/UP 含作者」的条目追加
+    # 进批（上限 10，保序 = 不破坏会话快照确定性）。
+    if na:
+        _in = {x.get("bvid") for x in batch}
+        _extra = []
+        for it in raw[CANDIDATES + 10:]:
+            bv2 = it.get("bvid")
+            if not bv2 or bv2 in _in:
+                continue
+            nlt = norm(clean_title(it.get("title", "")))
+            nut = norm(it.get("author", ""))
+            if song_key and song_key in nlt and (na in nlt or na in nut):
+                _extra.append(it)
+                if len(_extra) >= 10:
+                    break
+        if _extra:
+            batch = batch + _extra
+            log("    作者保底：截断线外 %d 条含「%s」的稿源已加入候选批"
+                % (len(_extra), author or opt_author))
     stat_map = {}
     def _stat_of(it):
         bv = it.get("bvid")
+        vk = SC.key_of(bv or "", "", (), (), "", ("view",))
+        cached = SC.get(vk, "view")
+        if cached is not None:
+            return bv, cached
         try:
-            return bv, view_stat(bv)
+            st = view_stat(bv)
         except Exception:
             return bv, None
+        if st:
+            SC.put(vk, "view", st)   # 会话内详情缓存：二次搜索同稿源零网络
+        return bv, st
     if batch:
         yield ("phase", "同时核对 %d 条的详情与时长…" % len(batch))
         with ThreadPoolExecutor(max_workers=min(8, len(batch))) as ex:

@@ -90,8 +90,10 @@ def prepare(cand, done, log=None):
                         note="%s，可直接播放" % got)
         else:
             base["total"] = float(cand.get("duration") or 239)
-            base["note"] = ("本机没有可用的音频输出/解码器，进度条为演示；"
-                            "Windows 上会真实出声，也可点「查看直链」")
+            # v7.9.2b：不再武断归因"没装组件"——MF/ffmpeg 双失败也可能是音轨源坏了
+            # （412/403 风控页、半截文件）。文案只描述事实 + 给下一步，不误导去装组件。
+            base["note"] = ("这段音频解码没成功（系统解码与本机组件都失败，可能是"
+                            "音轨源问题）；进度条为演示，可直接下载成品或点「查看直链」")
     except Exception as exc:
         base["total"] = float(cand.get("duration") or 239)
         base["note"] = "试听音轨没取到（%s）；进度条为演示，可用「查看直链」" % str(exc)[:90]

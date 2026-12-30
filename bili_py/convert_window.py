@@ -397,6 +397,10 @@ class ConvertWindow:
         return True
 
     def _win_reg(self, key, top):
+        try:
+            fit_to_screen(top)   # v7.9.2：小屏钳屏与全模块一致
+        except Exception:
+            pass
         self._inst_win = top
 
     def _sync_grab(self, prefer=None):

@@ -359,8 +359,23 @@ def selftest():
     import video_dl as VD, link_music as LM
     ok.append(("主界面恰好 9 个按钮且键不重复",
                len(L.MODULES) == 9 and len({m[3] for m in L.MODULES}) == 9))
+    # v7.9.4 检查更新：纯标准库，离线可验证的逻辑
+    import updater as _UP
+    ok.append(("检查更新：版本比较数字级",
+               _UP.version_newer("v7.9.10", "v7.9.9")
+               and not _UP.version_newer("v7.9.3", "v7.9.3")
+               and not _UP.version_newer("v7.9.2", "v7.9.3")))
+    ok.append(("检查更新：仓库简写展开镜像兜底",
+               len(_UP._expand("a/b")) == 2
+               and "ghproxy" in _UP._expand("a/b")[1]))
+    ok.append(("检查更新：数据保护名单与跳过扩展名",
+               {"BiliWav下载", "BiliWav组件"} <= set(_UP.PROTECT_DIRS)
+               and {".exe", ".dll", ".bin"} <= set(_UP.SKIP_EXT)))
     # 致命回归：点任何按钮后窗口必须真的可见，不能被 transient 连带撤下
     import launcher as _L
+    ok.append(("主界面有检查更新入口",
+               "check_updates" in inspect.getsource(_L.Launcher)
+               and "_upd_apply" in inspect.getsource(_L.Launcher)))
     lsrc = inspect.getsource(_L.Launcher.open_module)
     ok.append(("主界面不再 transient 到被收起的根窗口",
                "\n        host.transient(self.root)" not in lsrc))

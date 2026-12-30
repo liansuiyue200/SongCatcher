@@ -2,7 +2,7 @@
 
 chcp 65001 >nul
 
-title BiliWav v7.9.1
+title BiliWav v7.9.4
 
 cd /d "%~dp0"
 

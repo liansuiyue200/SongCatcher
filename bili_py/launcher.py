@@ -149,6 +149,11 @@ class Launcher:
             # Xvfb/Xft 下 CJK 字体 metrics 偏小，相邻 Label 不拉开就会叠绘成黑糊子
             ttk.Label(card, text=desc, foreground="#888", font=self.ui,
                       wraplength=0).pack(anchor="w", pady=(9, 3))
+        # v7.9.4 检查更新：右下角入口，后台联网拉更新源，不卡主界面
+        upd_bar = ttk.Frame(f)
+        upd_bar.pack(side="bottom", anchor="e", pady=(10, 0))
+        ttk.Button(upd_bar, text="检查更新", width=12,
+                   command=self.check_updates).pack()
         ttk.Label(f, text="纯 Python · 组件与可选库自动装进程序目录，整目录拷走即可携带",
                   foreground="#aaa", font=self.ui).pack(side="bottom", anchor="w", pady=(10, 0))
         self.status = tk.StringVar(value="就绪")
@@ -167,6 +172,91 @@ class Launcher:
             self.root.destroy()
         except Exception:
             pass
+
+    def check_updates(self):
+        # v7.9.4 检查更新：后台拉更新源，有新版弹窗确认后自动下载并覆盖
+        import threading
+        from tkinter import messagebox
+        self.status.set("正在检查更新…")
+
+        def work():
+            try:
+                import updater as UP
+                res = UP.check_sync()
+            except Exception as e:
+                res = {"ok": False, "msg": "检查更新异常：%r" % (e,)}
+            self.root.after(0, lambda r=res: self._upd_result(r))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _upd_result(self, res):
+        from tkinter import messagebox
+        import version as _V
+        if not res.get("ok"):
+            self.status.set("检查更新：%s" % res.get("msg", "失败"))
+            return
+        if not res.get("has_new"):
+            self.status.set("已是最新版 · %s" % res.get("msg", ""))
+            return
+        meta = res.get("meta") or {}
+        rv = str(meta.get("version", "?"))
+        notes = res.get("notes") or []
+        detail = "\n".join("· %s" % x for x in notes) or "（源里没写更新说明）"
+        go = messagebox.askyesno(
+            "发现新版本",
+            "最新版本 %s（本机 %s）\n\n更新内容：\n%s\n\n现在就自动更新吗？\n"
+            "（自动下载并覆盖程序文件；下载/组件/模型等数据不会动）"
+            % (rv, _V.APP_VERSION, detail), parent=self.root)
+        if not go:
+            self.status.set("已取消更新（当前 %s）" % _V.APP_VERSION)
+            return
+        self.status.set("正在下载 %s …" % rv)
+        self._upd_pct = -2  # -2=下载中，-1=结束
+        import threading
+        threading.Thread(target=self._upd_download, args=(meta, rv), daemon=True).start()
+        self.root.after(400, self._upd_poll)
+
+    def _upd_poll(self):
+        if self._upd_pct <= -1:
+            return
+        if self._upd_pct >= 0:
+            self.status.set("下载更新包 … %d%%" % self._upd_pct)
+        self.root.after(400, self._upd_poll)
+
+    def _upd_download(self, meta, rv):
+        import tempfile
+        try:
+            import updater as UP
+            url = str(meta.get("zip") or "").strip()
+            if not url:
+                raise RuntimeError("更新源里没有 zip 直链，请按说明手动下载")
+            tmp = Path(tempfile.gettempdir()) / ("biliwav_update_%s.zip" % rv)
+            UP.download_zip(url, tmp, progress=lambda p: setattr(self, "_upd_pct", int(p)))
+            self._upd_pct = -1
+            self.root.after(0, lambda p=tmp: self._upd_apply(p))
+        except Exception as e:
+            self._upd_pct = -1
+            msg = "更新失败：%s" % (str(e) or repr(e))
+            self.root.after(0, lambda m=msg: self.status.set(m))
+
+    def _upd_apply(self, zip_path):
+        from tkinter import messagebox
+        try:
+            import updater as UP
+            msg = UP.apply_update(zip_path)
+            try:
+                zip_path.unlink()
+            except Exception:
+                pass
+            self.status.set(msg + " · 重启程序生效")
+            if messagebox.askyesno("更新完成", "%s\n\n现在重启进入新版吗？" % msg,
+                                   parent=self.root):
+                import os, sys
+                main_py = Path(__file__).resolve().with_name("main.py")
+                self.root.destroy()
+                os.execl(sys.executable, sys.executable, str(main_py))
+        except Exception as e:
+            self.status.set("安装更新失败：%s" % (str(e) or repr(e)))
 
     def open_module(self, key, with_files=None):
         if self.host is not None:

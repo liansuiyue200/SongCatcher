@@ -38,7 +38,11 @@ def path_of(out_dir):
 
 
 def defaults():
-    return {"exclude": dict((k, True) for k in KEYS),
+    # v7.9.2b：ai_bad（本地AI判别）默认【不剔除】——判别模型会误杀（如《一点》类短歌名
+    # 混入宽泛负词），默认只打标记让人在候选窗里自己看，确信好用了再手动勾上。
+    _ex = dict((k, True) for k in KEYS)
+    _ex["ai_bad"] = False
+    return {"exclude": _ex,
             "always": False, "keep_order": True,
             "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
 
@@ -51,7 +55,8 @@ def load(out_dir):
         d = json.loads(p.read_text(encoding="utf-8"))
         base = defaults()
         ex = d.get("exclude") or {}
-        base["exclude"] = dict((k, bool(ex.get(k, True))) for k in KEYS)
+        # 缺键回退跟 defaults()（ai_bad 缺省 = 不剔除），不再一刀切 True
+        base["exclude"] = dict((k, bool(ex.get(k, base["exclude"][k]))) for k in KEYS)
         base["always"] = bool(d.get("always", False))
         base["keep_order"] = bool(d.get("keep_order", True))
         return base

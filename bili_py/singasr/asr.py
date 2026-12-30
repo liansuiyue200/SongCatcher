@@ -19,6 +19,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,10 +29,9 @@ from pathlib import Path
 
 from . import engine
 
-
+# --- BiliWav 保留段：Linux 引擎库路径注入（隔壁仓库版没有，arm64 内置包必需） ---
 def _ensure_linux_libs():
     """Linux（arm64 内置版）：启动引擎前把包内 bin/ 挂进 LD_LIBRARY_PATH。
-
     whisper-cli 二进制可能带构建机的 RUNPATH（如 /tmp/...），用户机上不存在
     会导致 .so 加载失败；LD_LIBRARY_PATH 优先级高于 RUNPATH，故导入本模块时
     统一注入，对 Windows / 纯源码编译用户均无害。
@@ -39,8 +39,6 @@ def _ensure_linux_libs():
     if sys.platform.startswith("linux"):
         os.environ["LD_LIBRARY_PATH"] = str(engine.BIN_DIR) + ":" + \
             os.environ.get("LD_LIBRARY_PATH", "")
-
-
 _ensure_linux_libs()
 
 TMP_WAV = "singasr_16k.wav"
@@ -48,14 +46,13 @@ TMP_WAV = "singasr_16k.wav"
 
 # ---------------------------------------------------------------- ffmpeg
 def find_ffmpeg() -> Path | None:
-    """ffmpeg 定位：PATH → BiliWav 组件目录（复用转码功能已装的）→ 引擎 bin/ → 报告缺失。"""
+    """ffmpeg 定位：PATH → 引擎 bin/ → 报告缺失。"""
     w = shutil.which("ffmpeg")
     if w:
         return Path(w)
-    for d in (engine.BASE.parent / "BiliWav组件", engine.BIN_DIR):
-        cand = d / ("ffmpeg.exe" if engine._is_windows() else "ffmpeg")
-        if cand.exists():
-            return cand
+    cand = engine.BIN_DIR / ("ffmpeg.exe" if engine._is_windows() else "ffmpeg")
+    if cand.exists():
+        return cand
     return None
 
 
@@ -108,14 +105,22 @@ def to_wav16k(src: Path, work_dir: Path) -> Path | None:
     return out
 
 
+def _extract_lang(stderr: str) -> str | None:
+    """whisper stderr → 检测到的语言码（'zh'/'en'/'ja'...）。"""
+    m = re.search(r"auto-detected language:\s*(\S+?)\s*\(p", stderr)
+    return m.group(1) if m else None
+
+
 def transcribe(src: str | Path, model: str = engine.DEFAULT_MODEL,
-               lang: str = "zh", want_srt: bool = True, want_txt: bool = True,
-               keep_wav: bool = False, timeout: int = 3600,
+               lang: str = "auto", want_srt: bool = True, want_txt: bool = True,
+               want_lrc: bool = True, keep_wav: bool = False, timeout: int = 3600,
                log=None) -> dict | None:
     """转写主流程。返回 None=失败（原因打印）；否则：
-
-    {"text": 全文, "srt": Path|None, "txt": Path|None,
+    {"text": 全文, "srt": Path|None, "txt": Path|None, "lrc": Path|None,
+     "lang": 检测到的语言码|None,   # lang="auto" 时 whisper 自动检测（本版支持常用语种，较早期版本减少；更多语种待后续更新恢复）
      "segments": [{"start": 秒, "end": 秒, "text": str}, ...]}
+    说明：lrc = 音乐播放器歌词文件（[mm:ss.xx]逐行，与音频同名同目录即可被
+         主流播放器自动加载）；txt = 纯歌词；srt = 视频字幕。
     """
     log = log or print
     src = Path(src)
@@ -140,10 +145,12 @@ def transcribe(src: str | Path, model: str = engine.DEFAULT_MODEL,
         cmd.append("-osrt")
     if want_txt:
         cmd.append("-otxt")
+    if want_lrc:
+        cmd.append("-olrc")
     cmd += ["-of", str(of), "-pp",
             "-bs", "1"]            # 贪心解码：beam search 在 arm64 手机 CPU 上慢 10 倍+
     # 线程数不覆盖：whisper 默认值在这台 arm64 上最快（实测 -t 6 超配反而慢 2 倍）
-    log("  转写中（%s 模型，贪心解码；中文歌词可能带繁体/同音字，属正常）…" % model)
+    log("  转写中（%s 模型，语言=%s）…" % (model, lang))
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,
                            timeout=timeout, cwd=str(work))
@@ -151,15 +158,145 @@ def transcribe(src: str | Path, model: str = engine.DEFAULT_MODEL,
         log("✗ 转写超时（%ds），可加大 --timeout 或换 tiny 模型" % timeout)
         _cleanup(wav, keep_wav)
         return None
+    detected = _extract_lang(r.stderr or "")
     _cleanup(wav, keep_wav)
     srt_p = of.with_suffix(".srt") if want_srt else None
     txt_p = of.with_suffix(".txt") if want_txt else None
+    lrc_p = of.with_suffix(".lrc") if want_lrc else None
     text = txt_p.read_text(encoding="utf-8", errors="replace").strip() if txt_p and txt_p.exists() else ""
-    if not text and not (srt_p and srt_p.exists()):
+    if (not text and not (srt_p and srt_p.exists())
+            and not (lrc_p and lrc_p.exists())):
         log("✗ 转写无输出：%s" % (r.stderr or "").strip()[:200])
         return None
     segs = _parse_srt(srt_p) if srt_p and srt_p.exists() else []
-    return {"text": text, "srt": srt_p, "txt": txt_p, "segments": segs}
+    if not segs and lrc_p and lrc_p.exists():
+        segs = _parse_lrc(lrc_p)
+    return {"text": text, "srt": srt_p, "txt": txt_p, "lrc": lrc_p,
+            "lang": detected, "segments": segs}
+
+
+def detect_language(src: str | Path, model: str = engine.DEFAULT_MODEL,
+                    timeout: int = 300, log=None) -> str | None:
+    """检测音频语言（秒级）。返回 whisper 语言码（'zh'/'en'/'ja'...），失败 None。"""
+    log = log or print
+    src = Path(src)
+    exe = engine.ensure_engine()
+    mpath = engine.ensure_model(model)
+    if not (exe and mpath and src.exists()):
+        return None
+    wav = to_wav16k(src, src.parent)
+    if not wav:
+        return None
+    try:
+        r = subprocess.run([str(exe), "-m", str(mpath), "-f", str(wav),
+                            "-l", "auto", "-dl"],
+                           capture_output=True, text=True,
+                           timeout=timeout, cwd=str(src.parent))
+        m = re.search(r"auto-detected language:\s*(\S+?)\s*\(p", r.stderr or "")
+        return m.group(1) if m else None
+    except Exception:
+        return None
+    finally:
+        _cleanup(wav, False)
+
+
+def _slice_audio(src: Path, ffmpeg: Path, work: Path, seconds: int):
+    """把音频切成 N 秒的小段 wav（用 ffmpeg segment，静音处可能不齐但歌词场景够用）。"""
+    import math
+    probe = subprocess.run(
+        [str(ffmpeg), "-i", str(src), "-f", "null", "-"],
+        capture_output=True, text=True, timeout=120)
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.?\d*)", probe.stderr or "")
+    if not m:
+        return None
+    dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    n = max(1, math.ceil(dur / seconds))
+    chunks = []
+    for i in range(n):
+        p = work / ("_chunk%03d.wav" % i)
+        cmd = [str(ffmpeg), "-y", "-ss", str(i * seconds), "-t", str(seconds),
+               "-i", str(src), "-ac", "1", "-ar", "16000", str(p)]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if p.exists() and p.stat().st_size > 1000:
+            chunks.append(p)
+    return (chunks, dur) if chunks else None
+
+
+def transcribe_stream(src: str | Path, model: str = engine.DEFAULT_MODEL,
+                      lang: str = "auto", chunk_sec: int = 30, on_chunk=None,
+                      timeout: int = 3600, log=None) -> dict | None:
+    """「时时输出」形态：长音频切片流水线，转完一段吐一段。
+    on_chunk(i, total, segs) 回调：每段完成即触发（做 UI 实时刷新用）。
+    返回与 transcribe() 同构的结果（segments 跨全片）。"""
+    log = log or print
+    src = Path(src)
+    if not src.exists():
+        log("✗ 文件不存在：%s" % src)
+        return None
+    exe = engine.ensure_engine()
+    mpath = engine.ensure_model(model)
+    if not (exe and mpath):
+        log("✗ 引擎/模型不可用")
+        return None
+    ff = ensure_ffmpeg()
+    if not ff:
+        return None
+    work = src.parent
+    chunks, dur = _slice_audio(src, ff, work, chunk_sec)
+    log("  共 %d 段（每段 %ds，总长 %.0fs）——先听完先出字" % (len(chunks), chunk_sec, dur))
+    all_segs, texts = [], []
+    detected_lang = None
+    for i, c in enumerate(chunks):
+        of = work / c.stem
+        # 不加 -np：stderr 里的 auto-detected language 行要用来报语言
+        cmd = [str(exe), "-m", str(mpath), "-f", str(c), "-l", lang,
+               "-osrt", "-of", str(of), "-bs", "1"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=timeout, cwd=str(work))
+        except subprocess.TimeoutExpired:
+            log("  ⚠ 第 %d 段超时跳过" % (i + 1))
+            continue
+        if lang == "auto" and detected_lang is None:
+            detected_lang = _extract_lang(r.stderr or "")  # 取第一段检测结果（最 representative）
+        srt_p = of.with_suffix(".srt")
+        segs = _parse_srt(srt_p) if srt_p.exists() else []
+        # 时间轴平移回全片坐标
+        for s in segs:
+            s["start"] += i * chunk_sec
+            s["end"] += i * chunk_sec
+        all_segs.extend(segs)
+        texts.append(" ".join(s["text"] for s in segs))
+        log("  [%d/%d] +%d 句：%s" % (i + 1, len(chunks), len(segs),
+                                       (" ".join(s["text"] for s in segs))[:40]))
+        if on_chunk:
+            try:
+                on_chunk(i, len(chunks), segs)
+            except Exception:
+                pass
+    for c in chunks:
+        try:
+            c.unlink()
+        except Exception:
+            pass
+    if not all_segs:
+        log("✗ 全部片段无输出")
+        return None
+    # 流水线结束：落 LRC（播放器歌词）+ TXT（纯歌词）双文件
+    lrc_p = src.with_suffix(".lrc")
+    txt_p = src.with_suffix(".txt")
+    try:
+        lrc_p.write_text(_segs_to_lrc(all_segs), encoding="utf-8")
+        txt_p.write_text("\n".join(s["text"] for s in all_segs if s["text"]),
+                         encoding="utf-8")
+        log("  LRC: %s" % lrc_p)
+        log("  TXT: %s" % txt_p)
+    except Exception as e:
+        log("  ⚠ 歌词文件写出失败：%r" % (e,))
+        lrc_p = txt_p = None
+    return {"text": "\n".join(t for t in texts if t.strip()),
+            "srt": None, "txt": txt_p, "lrc": lrc_p, "lang": detected_lang,
+            "segments": all_segs}
 
 
 def _cleanup(wav: Path, keep: bool):
@@ -193,6 +330,31 @@ def _parse_srt(p: Path) -> list:
     return segs
 
 
+def _parse_lrc(p: Path) -> list:
+    """LRC → [{start,end,text}]（秒为浮点）。用于无 srt 时的 segments 兜底。"""
+    segs = []
+    for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)", raw.strip())
+        if m:
+            start = int(m.group(1)) * 60 + float(m.group(2))
+            text = m.group(3).strip()
+            if text:
+                segs.append({"start": start, "end": start, "text": text})
+    for i in range(len(segs) - 1):          # 用下一行起点补 end
+        segs[i]["end"] = segs[i + 1]["start"]
+    if segs:
+        segs[-1]["end"] = segs[-1]["start"] + 3.0
+    return segs
+
+
+def _segs_to_lrc(segs: list) -> str:
+    """segments → LRC 文本（[mm:ss.xx]歌词），主流音乐播放器通用。"""
+    lines = ["[ti:singasr 自动转写]"]
+    for s in segs:
+        t = s["start"]
+        lines.append("[%02d:%05.2f]%s" % (int(t // 60), t % 60, (s["text"] or "").strip()))
+    return "\n".join(lines) + "\n"
+
 # ---------------------------------------------------------------- CLI
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
@@ -201,8 +363,15 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default=engine.DEFAULT_MODEL,
                     choices=list(engine.MODEL_SIZES),
                     help="模型：tiny最快/base均衡/small最准（默认 base）")
-    ap.add_argument("--lang", default="zh", help="语言代码（默认 zh）")
+    ap.add_argument("--lang", default="auto",
+                    help="语言代码（auto=自动检测；本版语种较早期版本减少，更多语种待后续更新恢复；默认 auto）")
     ap.add_argument("--txt", action="store_true", help="只要纯文本（不生成 srt）")
+    ap.add_argument("--no-lrc", action="store_true",
+                    help="不生成 LRC 歌词文件（默认生成，音乐播放器通用）")
+    ap.add_argument("--stream", action="store_true",
+                    help="流水线模式：切片转写，转完一段吐一段（长音频先用）")
+    ap.add_argument("--chunk", type=int, default=30,
+                    help="流水线模式每段秒数（默认 30）")
     ap.add_argument("--setup", action="store_true",
                     help="只下载引擎+模型，不转写")
     ap.add_argument("--timeout", type=int, default=3600)
@@ -221,16 +390,29 @@ def main(argv=None) -> int:
     bad = 0
     for f in args.files:
         print("▶ %s" % f)
-        r = transcribe(f, model=args.model, lang=args.lang,
-                       want_srt=not args.txt, want_txt=True,
-                       timeout=args.timeout)
+        if args.stream:
+            r = transcribe_stream(f, model=args.model, lang=args.lang,
+                                  chunk_sec=args.chunk, timeout=args.timeout)
+        else:
+            r = transcribe(f, model=args.model, lang=args.lang,
+                           want_srt=not args.txt, want_txt=True,
+                           want_lrc=not args.no_lrc,
+                           timeout=args.timeout)
         if r is None:
             bad += 1
             continue
+        if r.get("lang"):
+            print("  语言: %s（自动检测）" % r["lang"])
         print("  ── 唱词/文本预览 ──")
         print((r["text"] or "(空)")[:400])
-        print("  SRT: %s" % (r["srt"] or "-"))
-        print("  TXT: %s" % (r["txt"] or "-"))
+        if r.get("lrc"):
+            print("  LRC: %s" % r["lrc"])
+        if r.get("txt"):
+            print("  TXT: %s" % r["txt"])
+        if r.get("srt"):
+            print("  SRT: %s" % r["srt"])
+        if r.get("segments"):
+            print("  segments: %d 句" % len(r["segments"]))
     return 1 if bad else 0
 
 

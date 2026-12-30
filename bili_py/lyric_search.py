@@ -195,6 +195,8 @@ class LyricSearchWindow:
         self.b_probe = ttk.Button(bar, text="获取下载链接", command=self.probe_links,
                                   state="disabled")
         self.b_probe.pack(side="left", padx=4)
+        self.b_save = ttk.Button(bar, text="💾 保存歌词文件", command=self.save_lrc)
+        self.b_save.pack(side="left", padx=4)
         self.b_home = ttk.Button(bar, text="主界面", command=self.go_home)
         self.b_home.pack(side="right")
         fit_to_screen(root)
@@ -436,6 +438,53 @@ class LyricSearchWindow:
             except Exception:
                 pass
         return out
+
+    # ---------- 保存歌词文件（v7.9.2：听音写字的本意就是拿歌词） ----------
+    def save_lrc(self):
+        """给选中的歌拉网易云 LRC 歌词，存成 .lrc 到 BiliWav下载/歌词/。
+        听音写字识别出的词本来就是为了拿歌词文件——直接保存，不必先下整首歌。"""
+        if getattr(self, "asr_busy", False):
+            return
+        songs = self._chosen()
+        if not songs:
+            self.set_stage("先勾选至少一首再保存", "warn")
+            return
+        import naming as _NM
+        outd = _NM.out_dir("歌词")
+        self.set_stage("正在拉取 %d 首的歌词…" % len(songs), "busy")
+        self.b_save.configure(state="disabled")
+        okn = [0]
+        def work():
+            for h in songs:
+                try:
+                    import re as _re
+                    url = "https://music.163.com/api/song/lyric?lv=1&kv=1&tv=-1&id=%s" % h.get("id", "")
+                    req = urllib.request.Request(url, headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                        "Referer": "https://music.163.com/"})
+                    with urllib.request.urlopen(req, timeout=12) as r:
+                        d = json.loads(r.read().decode("utf-8", "ignore"))
+                    lrc = ((d or {}).get("lrc") or {}).get("lyric") or ""
+                    if not lrc.strip():
+                        self.post(lambda hh=h: self.log("  ✗ 没拿到歌词：%s" % hh["song"][:30]))
+                        continue
+                    safe = _re.sub(r'[\\/:*?"<>|]', "_", "%s - %s" %
+                                   (h["song"], (h["author"] or "佚名").split("/")[0]))[:70]
+                    fp = outd / (safe + ".lrc")
+                    fp.write_text(lrc, encoding="utf-8")
+                    okn[0] += 1
+                    self.post(lambda s=str(fp): self.log("  ✓ %s" % s))
+                except Exception as exc:
+                    self.post(lambda hh=h, e=exc: self.log(
+                        "  ✗ %s：%s" % (hh["song"][:24], str(e)[:80])))
+            def fin():
+                self.b_save.configure(state="normal")
+                if okn[0]:
+                    self.set_stage("✓ 已保存 %d/%d 份歌词 → BiliWav下载/歌词/" % (okn[0], len(songs)))
+                else:
+                    self.set_stage("一份都没拿到（纯音乐/版权受限概率高），已写进日志", "warn")
+            self.post(fin)
+        threading.Thread(target=work, daemon=True).start()
 
     # ---------- 类型选择弹窗 ----------
     def start_download(self, kind=None):

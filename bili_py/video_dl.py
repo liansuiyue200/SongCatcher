@@ -13,6 +13,7 @@
 """
 import os
 import re
+import sys
 import time
 import threading
 import tkinter as tk
@@ -101,10 +102,8 @@ class VideoWindow:
         bind_wheel(sb, self.tv)
         self.tv.bind("<<TreeviewSelect>>", lambda _e: self.on_select())
 
-        self.pbar = ttk.Progressbar(f, orient="horizontal", mode="determinate",
-                                    maximum=1000)
-        self.pbar.pack(fill="x")
-        # 第十一轮：进度文本升级（百分比·MB·速度·剩余时间），与音乐窗同一组件
+        # v7.9.2：删除裸 pbar——它和 DownloadMeter 的进度条是上下两条重复进度
+        # 条（用户反馈"两个进度条同时显示"）。保留信息全的 DownloadMeter。
         self.dl_meter = DownloadMeter(f, self.ui)
         self.dl_meter.frame.pack(fill="x")
         self.pct = tk.StringVar(value="")
@@ -129,6 +128,8 @@ class VideoWindow:
         ttk.Separator(f.master._sf_host).pack(side="bottom", fill="x", before=f.master._sf_canvas)
         self.b_download = ttk.Button(bar, text="下载选中", command=self.download)
         self.b_download.pack(side="left")
+        self.b_audio = ttk.Button(bar, text="下载为音频(B站)", command=self.download_audio)
+        self.b_audio.pack(side="left", padx=6)
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
         self.b_copy = ttk.Button(bar, text="复制直链到剪贴板", command=self.copy)
         self.b_copy.pack(side="left", padx=6)
@@ -228,6 +229,18 @@ class VideoWindow:
         self._status = str(s)
         tone_state(self.stage_lab, self.stage, s, tone, self._tone)
 
+    def _ding(self):
+        """v7.9.2b：下载完成的提示音（三短响），长下载切走时能听见回头。
+        静默失败：没声音环境/非 Windows 都不炸，也不刷日志。"""
+        try:
+            if sys.platform == "win32":
+                import winsound
+                for _ in range(3):
+                    winsound.Beep(1568, 110)
+                    time.sleep(0.09)
+        except Exception:
+            pass
+
     def say(self, s):
         # 连续相同的行只记一次（连点按钮不会把日志刷成一片同样的话）
         if str(s) == getattr(self, "_last_line", None):
@@ -245,7 +258,6 @@ class VideoWindow:
             if not self.alive():
                 return
             rr = min(1.0, max(0.0, r))   # 不能给闭包变量 r 赋值，否则读 r 时未绑定
-            self.pbar["value"] = int(rr * 1000)
             try:
                 self.dl_meter._ui(rr, getattr(self, "_dl_got", 0),
                                   getattr(self, "_dl_total", None),
@@ -290,11 +302,17 @@ class VideoWindow:
 
     # ---------- 下载后一键转格式 ----------
     def _go_convert(self, key=None):
-        """带成品跳转换窗：key=None=按成品类型自动选（音频→转音频，其余→抽音轨/转视频）。"""
+        """带成品跳转换窗：key=None=按成品类型自动选（音频→转音频，其余→抽音轨/转视频）。
+        v7.9.2：队列/合集把整队成品一起带走，不再只带最后下的那一个。"""
+        outs = [x for x in (getattr(self, "_q_outs", None) or [])
+                if __import__("pathlib").Path(str(x)).is_file()]
         p = self._last_out
-        if not p or not __import__("pathlib").Path(str(p)).is_file():
+        if p and __import__("pathlib").Path(str(p)).is_file() and str(p) not in [str(x) for x in outs]:
+            outs.append(p)
+        if not outs:
             self.set_stage("没有可转换的成品（先下载一次）", "warn")
             return
+        p = outs[-1] if len(outs) > 1 else outs[0]
         ext = __import__("pathlib").Path(str(p)).suffix.lower().lstrip(".")
         if key is None:
             if ext in ("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "aiff"):
@@ -305,7 +323,7 @@ class VideoWindow:
             import launcher as _L
             L = _L.current_launcher()
             if L is not None:
-                L.pending_files = [str(p)]
+                L.pending_files = [str(x) for x in outs]
                 L.root.after(0, lambda: L.open_module(key, with_files=True))
                 return
         except Exception:
@@ -334,6 +352,15 @@ class VideoWindow:
     def _arm_convert(self, p):
         """下载成功后点亮「完成后动作」组：GO（按下拉目标）+ 去剪辑。"""
         self._last_out = p
+        try:   # ★ v7.9.2：整队成品收集（队列/合集完成后 GO 全部带去转换）
+            _sp = str(p)
+            outs = getattr(self, "_q_outs", None)
+            if outs is None:
+                outs = self._q_outs = []
+            if _sp not in [str(x) for x in outs]:
+                outs.append(_sp)
+        except Exception:
+            pass
         try:
             for b in (self.b_conv, self.b_trim):
                 b.state(["!disabled"])
@@ -457,10 +484,33 @@ class VideoWindow:
         if self.busy:
             return
         t = self.e_url.get()
-        m = re.search(r"https?://[^\s\u4e00-\u9fff]+", t or "")
-        u = m.group(0) if m else (t or "").strip()
+        # v7.9.2：兼容从别的窗复制来的【平台·标签】行、多行混合文本、BV 号
+        # URL 终止符：空白 + CJK 表意 + CJK 标点（。，）+ 全角形式（！（）～）
+        _ustop = r"\s\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\"'"
+        u = LC.plain(t) or ""
+        if u:
+            # v7.9.2b：提取出的 URL 在尾部中文（标点/汉字）处截断，防"链接后跟说明文字"污染
+            _m = re.match(r"https?://[^" + _ustop + r"]+", u)
+            u = _m.group(0) if _m else ""
+        if not u:
+            m = re.search(r"https?://[^" + _ustop + r"]+", t or "")
+            u = m.group(0) if m else ""
+        if not u:
+            mbv = re.search(r"BV[0-9A-Za-z]{10}", t or "")
+            if mbv:
+                u = "https://www.bilibili.com/video/" + mbv.group(0)
         if not u.startswith("http"):
-            self.set_stage("先粘贴一条完整链接（含 https://）")
+            self.set_stage("没认出链接：粘带 https:// 的作品链接即可，含 BV 号的文本也行", "warn")
+            self.say("没认出链接，原文前 80 字：%s" % (t or "")[:80])
+            return
+        # ★ v7.9.2：B 站 CDN 直链不用解析，直接下（从音轨直链窗复制来的就为这个）
+        _cdn = ("bilivideo.com", "upos-", "akamaized.net")
+        if any(c in u for c in _cdn):
+            self.set_busy(True)
+            self.cancel = threading.Event()
+            self._download_urls({"pid": "bilibili", "platform": "哔哩哔哩",
+                                 "title": "CDN直链", "page_url": "https://www.bilibili.com/",
+                                 "urls": [u]}, [u])
             return
         self.set_busy(True)
         self.cancel = threading.Event()
@@ -491,11 +541,14 @@ class VideoWindow:
                     for i, x in enumerate(r["urls"], 1):
                         self.say(LC.label(r["pid"], x, "直链%d" % i))
                 else:
+                    _n = (r.get("note") or "") or "全部解析通道失败"
                     self.tv.insert("", "end", iid="__none__",
-                                   values=("⚠", "没解析出来：%s" % (r.get("note") or "")[:70],
+                                   values=("⚠", "没解析出来：%s" % _n[:70],
                                            "", "", "", ""))
-                    self.set_stage("⚠ 没解析出来：可点「打开作品页面」用浏览器打开", "err")
-                    self.say("没解析出来：" + (r.get("note") or ""))
+                    self.set_stage("⚠ 没解析出来（原因见日志）：可点「打开作品页面」用浏览器打开", "err")
+                    self.say("没解析出来：" + _n)
+                    if "【" in (t or ""):
+                        self.say("提示：粘贴内容里有多行直链，一次粘一条更容易成")
             self.post(ui)
         threading.Thread(target=work, daemon=True).start()
 
@@ -676,6 +729,17 @@ class VideoWindow:
         for i, u in enumerate(it.get("urls") or [], 1):
             self.say(LC.label(it["pid"], u, "直链%d" % i))
 
+    def download_audio(self):
+        """★ v7.9.2：把选中的 B 站视频直接下成音频（纯音轨直存，免转码零等待）。
+        单选 = 走分P选择窗挑集（支持全选）；多选 = 整队逐集直存。"""
+        if self.busy:
+            return
+        self._q_audio_want = True
+        try:
+            self.download()
+        finally:
+            self._q_audio_want = False
+
     def download(self):
         if self.busy:
             return
@@ -780,6 +844,10 @@ class VideoWindow:
         top.title("选择分P · %s" % (it.get("title") or "")[:40])
         top.geometry("640x520+200+110")
         top.transient(self.root)
+        try:
+            fit_to_screen(top)   # v7.9.2：小屏钳屏
+        except Exception:
+            pass
         top.grab_set()
         ttk.Label(top, text="这个作品是合集/多P（共 %d 集）。可只选一集，或按住 Ctrl 选多集："
                   % len(pages), font=self.ui).pack(anchor="w", padx=12, pady=(12, 4))
@@ -792,6 +860,12 @@ class VideoWindow:
                         ("dur", 90, "时长")):
             tv.heading(c, text=t)
             tv.column(c, width=w, anchor="w")
+        bar2 = ttk.Frame(top)
+        bar2.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
+        ttk.Button(bar2, text="全选/全不选",
+                   command=lambda: _pick_all(tv)).pack(side="left")
+        ttk.Label(bar2, text="（200 集合集一键全勾，不用再 Ctrl 点到手废）",
+                  foreground="#999").pack(side="left", padx=8)
         tv.pack(side="left", fill="both", expand=True)
         sb = ttk.Scrollbar(body, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=sb.set)
@@ -811,6 +885,15 @@ class VideoWindow:
         ttk.Radiobutton(grp, text="合并成一个文件（多集才算）", value="merge",
                         variable=mode).pack(side="left")
 
+        def _pick_all(tvv=tv):
+            allkids = tvv.get_children("")
+            if not allkids:
+                return
+            turn_off = set(tvv.selection()) >= set(allkids)
+            if turn_off:
+                tvv.selection_remove(allkids)
+            else:
+                tvv.selection_set(allkids)
         def go(_e=None):
             sel = tv.selection()
             if not sel:
@@ -841,6 +924,7 @@ class VideoWindow:
                 sub["_part_page"] = p1.get("page", "?")
                 sub["_part_name"] = p1.get("part") or "P?"
                 sub["_merge_group"] = (base if want_merge else "")
+                sub["_q_audio"] = bool(getattr(self, "_q_audio_want", False))
                 sub["title"] = "%s P%d %s" % (base, p1.get("page", "?"),
                                                (p1.get("part") or "P?")[:24])
                 todo.append(sub)
@@ -931,6 +1015,7 @@ class VideoWindow:
                 self.set_busy(False)
                 if ok:
                     mb = out.stat().st_size / 1048576.0
+                    self._ding()
                     self.say("✓ 合集合集已生成：%s（%.1f MB，%d 集）" % (out.name, mb, len(lst)))
                     self.set_stage("✓ 合集合集：%s（%.1f MB）→ 输出目录" % (out.name, mb))
                     self._arm_convert(out)
@@ -1043,12 +1128,66 @@ class VideoWindow:
         自动按第 1P 下载；想选集请单独选中那一条再点下载。
         """
         urls = list(it.get("urls") or [])
+        if not urls and it.get("_q_audio") and it.get("pid") == "bilibili":
+            # 音频合集队列：直接拿纯音轨直链（不转码，最快）
+            try:
+                import net as _na
+                bv = (it.get("extra") or {}).get("bvid") or it.get("item_id") or ""
+                urls = _na.bili_audio_urls(bv, int(it.get("_page_cid") or 0))
+            except Exception:
+                urls = []
         if urls:
             self._download_urls(it, urls)
             return
         fn = PV.VIDEO_FETCHERS.get(it.get("pid"))
         if not fn:
             raise RuntimeError("%s 没有可下载的视频直链" % it.get("platform"))
+        # ★ v7.9.2 队列模式合集修复：自动取分P插队展开，不再只会下第 1P，
+        #   也不打断外层队列（一次勾 2 个合集时第 2 个不丢）。音频队列=音轨直存。
+        if it.get("pid") == "bilibili" and not it.get("_page_cid"):
+            bv = (it.get("extra") or {}).get("bvid") or it.get("item_id") or ""
+            if bv.startswith("BV"):
+                self.set_busy(True)
+                self.cancel = threading.Event()
+                self.set_stage("正在查看分P信息：%s" % it.get("platform"), "busy")
+                def _wq(bv=bv):
+                    try:
+                        import net as _nq
+                        return _nq.view_pages(bv)
+                    except Exception:
+                        return []
+                def _aq(pages, it=it, fn=fn):
+                    if not self.alive():
+                        return
+                    pages = [q1 for q1 in (pages or []) if int(q1.get("cid") or 0) > 0]
+                    if len(pages) <= 1:
+                        self._fetch_and_download(it, fn)   # 单P：照旧走直链
+                        return
+                    base = (it.get("title") or "未命名").split(" [合集")[0]
+                    want_audio = bool(getattr(self, "_q_audio_want", False))
+                    todo = []
+                    for q1 in pages:
+                        sub = dict(it)
+                        sub["_page_cid"] = int(q1.get("cid") or 0)
+                        sub["_base_title"] = base
+                        sub["_part_page"] = q1.get("page", "?")
+                        sub["_part_name"] = q1.get("part") or "P?"
+                        sub["_q_audio"] = want_audio
+                        sub["title"] = "%s P%d %s" % (base, q1.get("page", "?"),
+                                                      (q1.get("part") or "P?")[:24])
+                        todo.append(sub)
+                    q = getattr(self, "_q", None)
+                    if q:   # ★ 插队：塞回当前队列剩余段，外层 pump 继续
+                        q["items"][q["idx"]:q["idx"]] = todo
+                        q["n"] += len(todo)
+                        self.say("合集展开：%d 集 → 插入队列（还剩 %d 个待下）"
+                                 % (len(todo), q["n"] - q["idx"]))
+                    else:
+                        self.say("合集自动全队列：%d 集（%s）" %
+                                 (len(todo), "音轨直存" if want_audio else "视频流"))
+                        self._download_queue(todo)
+                self._bg(_wq, _aq)
+                return
         self._fetch_and_download(it, fn)
 
     def _download_queue(self, items):
@@ -1080,6 +1219,7 @@ class VideoWindow:
                 self._q = None
                 return
             if q["idx"] >= q["n"]:
+                self._ding()   # v7.9.2b：队列结束提示音（成功/带失败都响，唤回注意）
                 if q["fail"]:
                     self.set_stage("队列结束：成功 %d / 失败 %d ｜ 共 %.1f MB → %s"
                                    % (q["ok"], q["fail"], q["mb"], NM.out_dir("视频")), "warn")
@@ -1125,6 +1265,20 @@ class VideoWindow:
         self.set_busy(False)
         if not self.alive():
             return
+        # ★ v7.9.2 音频模式：拿到的若是视频流，改取纯音轨直链（B 站 DASH 天生分轨）
+        if urls and it.get("pid") == "bilibili" and (
+                it.get("_q_audio") or getattr(self, "_q_audio_want", False)):
+            try:
+                import net as _na
+                _bv = (it.get("extra") or {}).get("bvid") or it.get("item_id") or ""
+                _au = _na.bili_audio_urls(_bv, int(it.get("_page_cid") or 0))
+            except Exception:
+                _au = []
+            if _au:
+                it = dict(it)
+                it["_q_audio"] = True
+                urls = _au
+                self.say("音频模式：已改取纯音轨直链（%d 条 CDN）" % len(urls))
         if urls:
             self._download_urls(it, urls)
         else:
@@ -1143,7 +1297,7 @@ class VideoWindow:
         ext = ".mp4"
         for u in urls:
             low = u.lower().split("?")[0]
-            for e in (".mp4", ".flv", ".webm"):
+            for e in (".mp3", ".m4a", ".aac", ".flac", ".mp4", ".flv", ".webm"):
                 if low.endswith(e):
                     ext = e
                     break
@@ -1153,6 +1307,56 @@ class VideoWindow:
         # 视频+音轨两路直链并发下载，下完用 ffmpeg -c copy 合流成有声
         # mp4；拿不到音轨的老视频退回 durl 音画混合流（本身有声）。
         is_bili = (it.get("pid") == "bilibili")
+        # ★ v7.9.2 音频队列：直接单流存音轨，不取视频流、不合流（免转码零等待）
+        if is_bili and it.get("_q_audio"):
+            final = NM.unique_final(NM.out_dir("音频") / (stem + ext),
+                                    lambda t: self.say(t.strip()))
+            tmp = NM.out_dir("音频") / (stem + ".下载中" + ext)
+            self.set_stage("↓ 正在下载音轨：%s（%d 个节点）" % (stem, len(urls)), "busy")
+            self.say("开始下载音轨：%s ｜ %d 条直链" % (it["platform"], len(urls)))
+            def work_au(urls=urls, final=final, tmp=tmp, it=it):
+                try:
+                    p = D.download_raw(urls, final, tmp, "",
+                                       lambda s: self.post(lambda: self.say(s)),
+                                       self.cancel, referer=it.get("page_url", ""),
+                                       prog=lambda r, *a: self.set_prog2(r, *a))
+                    mb = p.stat().st_size / 1048576.0
+                    def ui_au(p=p, mb=mb):
+                        if not self.alive():
+                            return
+                        self.set_busy(False)
+                        self.set_prog(1.0)
+                        self.dl_meter.finish()
+                        self._ding()
+                        self.say("✓ 音频已保存：%s" % p.name)
+                        self.say("✓ 文件已保存到：%s" % p)
+                        self.say("✓ 大小 %.1f MB｜点「打开目录」可直接查看" % mb)
+                        self.set_stage("✓ 已完成 %s（%.1f MB）→ %s"
+                                       % (p.name, mb, NM.out_dir("音频")))
+                        self._arm_convert(p)
+                        q = getattr(self, "_q", None)
+                        if q:
+                            q["ok"] += 1
+                            q["mb"] += mb
+                        self._chain_after_item()
+                    self.post(ui_au)
+                except Exception as exc:
+                    _msg = str(exc)[:160]
+                    def ui_au2(_msg=_msg):
+                        if not self.alive():
+                            return
+                        self.set_busy(False)
+                        self.set_prog(0.0)
+                        self.dl_meter.finish()
+                        self.set_stage("音轨下载失败：%s" % _msg[:110], "err")
+                        self.say("音轨下载失败：" + _msg)
+                        q = getattr(self, "_q", None)
+                        if q and not self.cancel.is_set():
+                            q["fail"] += 1
+                        self._chain_after_item()
+                    self.post(ui_au2)
+            threading.Thread(target=work_au, daemon=True).start()
+            return
         _vd = _au = []
         _mixed = []
         if is_bili:
@@ -1194,6 +1398,7 @@ class VideoWindow:
                     self.set_busy(False)
                     self.set_prog(1.0)
                     self.dl_meter.finish()
+                    self._ding()
                     self.say("✓ 已完成：%s" % p.name)
                     self.say("✓ 文件已保存到：%s" % p)
                     self.say("✓ 大小 %.1f MB｜点「打开目录」可直接查看" % mb)

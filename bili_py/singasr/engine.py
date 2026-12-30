@@ -5,6 +5,7 @@
 分工：重活全在 whisper.cpp（C/C++，官方预编译），本层只负责：
   1) 定位引擎二进制与 ggml 模型；2) 缺了就按平台下载（Windows 官方 zip + HF 模型）。
 中国网络友好：模型先试 hf-mirror.com，失败回落 huggingface.co。
+语种说明：当前版本支持的语种较早期版本减少，仅覆盖常用语种；如需更多语种，请等待后续更新。
 """
 import json
 import platform
@@ -20,18 +21,19 @@ BIN_DIR = BASE / "bin"
 MODELS_DIR = BASE / "models"
 
 REPO = "ggml-org/whisper.cpp"
-# 兜底版本：API 查不到最新版时用。注意 2026 起官方 release 资产挂 CI 标签下
-# （如 b5907），CPU x64 资产名为 whisper-bin-x64.zip（无版本号段）；
-# 旧式 whisper-<ver>-bin-x64.zip 已 404（2026-12-28 实测）
-PIN_VERSION = "b5907"
-PIN_ASSET = "whisper-bin-x64.zip"
+PIN_VERSION = "1.7.4"          # 兜底版本：API 查不到最新版时用
 GH_MIRROR = "https://mirror.ghproxy.com/"
 
 # whisper.cpp 官方 ggml 模型（多语言版；.en 后缀为纯英文不选）
-MODEL_SIZES = {"tiny": 77716333, "base": 141554575, "small": 465773797}
+MODEL_SIZES = {"tiny": 77691713, "base": 147951465, "small": 487601967,
+               "small-q5_1": 190085487,
+               "medium": 1533763059, "large-v3-turbo": 1624555275,
+               "large-v3": 3095033483}  # HF 真值（2026-12-29/30 实测校准）
+# 内存门槛（whisper 推理约需模型体积 + 数百 MB 激活）：
+#   tiny/base/small-q5_1：4GB 手机可用；medium/turbo/large：建议 ≥8GB RAM 的 PC
+# 推荐档：手机=small-q5_1（量化版，精度与 small 无差、快 3 倍，2026-12-30 实测）；
+#         PC=large-v3-turbo（精度≈large-v3，速度≈large 的 3 倍）
 DEFAULT_MODEL = "base"
-
-
 def _is_windows() -> bool:
     return platform.system() == "Windows"
 
@@ -111,9 +113,9 @@ def ensure_engine() -> Path | None:
     if got:
         tag, url = got
     else:
-        tag = PIN_VERSION
-        url = ("https://github.com/%s/releases/download/%s/%s"
-               % (REPO, tag, PIN_ASSET))
+        tag = "v" + PIN_VERSION
+        url = ("https://github.com/%s/releases/download/%s/"
+               "whisper-%s-bin-x64.zip" % (REPO, tag, PIN_VERSION))
     print("拉取 whisper.cpp %s（Windows x64 预编译）…" % tag)
     zpath = BIN_DIR / "whisper.zip"
     if not _download(url, zpath, mirror=True):
